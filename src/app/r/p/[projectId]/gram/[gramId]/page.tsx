@@ -27,6 +27,9 @@ export default async function GramViewPage({ params }: PageProps<"/r/p/[projectI
           <Link href={`/r/p/${project.id}/overlay`}>Overlay</Link>
         </div>
         <GramView
+          projectId={project.id}
+          gramId={gram.gramId}
+          stickyColors={gram.stickyColors}
           projectName={project.name}
           primer={project.primer}
           name={gram.displayName}

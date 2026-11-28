@@ -64,6 +64,7 @@ export async function getDoneGrams(projectId: string) {
       stickies: grams.stickies,
       curveOn: grams.curveOn,
       pinsOnly: grams.pinsOnly,
+      stickyColors: grams.stickyColors,
       doneAt: grams.doneAt,
     })
     .from(grams)

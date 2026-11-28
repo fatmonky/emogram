@@ -129,6 +129,17 @@ test("Researcher sets up a Project, an Interviewee fills in a Gram, the Research
   await showCurve.setChecked(!was);
   await expect(showCurve).toBeChecked({ checked: !was });
   if (was) await showCurve.check();
+
+  // The Researcher colours a Sticky. It's saved, but the Interviewee still sees yellow.
+  const reorg = r.locator("[data-sticky]", { hasText: "Reorg" });
+  await reorg.click();
+  await r.getByRole("radio", { name: "Blue" }).click();
+  await expect(reorg).toHaveCSS("background-color", "rgb(199, 227, 255)");
+  await r.screenshot({ path: `${shots}/7b-researcher-colours.png`, fullPage: true });
+  await r.reload();
+  await expect(r.locator("[data-sticky]", { hasText: "Reorg" })).toHaveCSS("background-color", "rgb(199, 227, 255)");
+  await i.reload();
+  await expect(i.locator("[data-sticky]", { hasText: "Reorg" })).toHaveCSS("background-color", "rgb(255, 233, 138)");
   await r.screenshot({ path: `${shots}/7-researcher-gram.png`, fullPage: true });
 });
 

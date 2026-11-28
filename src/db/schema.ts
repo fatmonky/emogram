@@ -10,6 +10,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import type { Sticky } from "@/lib/gram/types";
+import type { StickyColorMap } from "@/lib/gram/stickyColors";
 
 export const users = pgTable("users", {
   id: uuid("id").primaryKey().defaultRandom(),
@@ -78,6 +79,9 @@ export const grams = pgTable(
     stickies: jsonb("stickies").$type<Sticky[]>().notNull().default(sql`'[]'::jsonb`),
     curveOn: boolean("curve_on").notNull().default(false),
     pinsOnly: boolean("pins_only").notNull().default(false),
+    /** The Researcher's colours for individual Stickies (id → colour). Kept apart from
+     *  `stickies` so the Interviewee's autosave never touches them. */
+    stickyColors: jsonb("sticky_colors").$type<StickyColorMap>().notNull().default(sql`'{}'::jsonb`),
     /** The Researcher sees a Gram only while it is "done". */
     status: text("status", { enum: ["draft", "done"] }).notNull().default("draft"),
     doneAt: timestamp("done_at", { withTimezone: true }),

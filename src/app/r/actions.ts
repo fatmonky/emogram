@@ -1,7 +1,7 @@
 "use server";
 
 import { randomBytes } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db, schema } from "@/db";
@@ -9,6 +9,7 @@ import { requireUser } from "@/lib/auth/dal";
 import { hashPassword, temporaryPassword } from "@/lib/auth/password";
 import { endAllSessions } from "@/lib/auth/session";
 import { getOwnedProject } from "@/lib/data";
+import { DEFAULT_STICKY_COLOR, isStickyColor } from "@/lib/gram/stickyColors";
 
 export type ProjectFormState = { error?: string; saved?: boolean } | undefined;
 export type ResetState = { error?: string; temporary?: string } | undefined;
@@ -86,4 +87,31 @@ export async function deleteParticipantGram(projectId: string, userId: string) {
       .where(and(eq(schema.participants.projectId, projectId), eq(schema.participants.userId, userId)));
   });
   revalidatePath(`/r/p/${projectId}`);
+}
+
+/**
+ * Colours one Sticky on a Gram, as the Researcher reads it. Yellow clears the colour.
+ * Only the colour map changes; the Interviewee's Stickies are never written here.
+ */
+export async function setStickyColor(projectId: string, gramId: string, stickyId: string, color: string) {
+  const user = await requireUser("researcher");
+  await getOwnedProject(projectId, user.id);
+  if (!isStickyColor(color) || !/^[\w-]{1,40}$/.test(stickyId) || !/^[0-9a-f-]{36}$/i.test(gramId)) {
+    return { error: "That colour can't be used." };
+  }
+  const where = and(eq(schema.grams.id, gramId), eq(schema.grams.projectId, projectId), eq(schema.grams.status, "done"));
+  const [row] = await db
+    .update(schema.grams)
+    .set({
+      stickyColors:
+        color === DEFAULT_STICKY_COLOR
+          ? sql`${schema.grams.stickyColors} - ${stickyId}::text`
+          : sql`${schema.grams.stickyColors} || jsonb_build_object(${stickyId}::text, ${color}::text)`,
+    })
+    .where(where)
+    .returning({ id: schema.grams.id });
+  if (!row) return { error: "That Gram isn't available. It may have been reopened by its Interviewee." };
+  revalidatePath(`/r/p/${projectId}/gram/${gramId}`);
+  revalidatePath(`/r/p/${projectId}/overlay`);
+  return { ok: true as const };
 }

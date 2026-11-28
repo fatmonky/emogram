@@ -3,6 +3,7 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { curvePath, makeCurve } from "@/lib/gram/curve";
 import { CHART, boxRect, chartGeom as g, clamp, connectorEnd } from "@/lib/gram/geometry";
+import { stickyVars, type StickyColorMap } from "@/lib/gram/stickyColors";
 import type { Sticky } from "@/lib/gram/types";
 import { fitFont } from "./fitFont";
 
@@ -34,11 +35,18 @@ type Props = {
   intro?: boolean;
   label?: string;
   ref?: Ref<BoardHandle>;
+  /** Researcher's colours per Sticky. Left out, every Sticky is the default paper. */
+  noteColors?: StickyColorMap;
+  /** Read-only picking (Researcher): which Sticky is picked, and what happens on a click. */
+  picked?: string | null;
+  onPick?: (id: string | null) => void;
 };
 
 const INTRO_STEP = 450;
 
-export function GramBoard({ stickies, curveOn, pinsOnly, startLabel, color = "var(--ink)", edit, drawKey, intro, label, ref }: Props) {
+export function GramBoard({
+  stickies, curveOn, pinsOnly, startLabel, color = "var(--ink)", edit, drawKey, intro, label, ref, noteColors, picked, onPick,
+}: Props) {
   const wrap = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
   const drag = useRef<null | {
@@ -139,6 +147,7 @@ export function GramBoard({ stickies, curveOn, pinsOnly, startLabel, color = "va
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={() => (drag.current = null)}
+      onClick={onPick && !edit ? (e) => { if (!(e.target as HTMLElement).closest("[data-sticky]")) onPick(null); } : undefined}
       aria-label={label ?? "Gram"}
       role="group"
     >
@@ -168,7 +177,9 @@ export function GramBoard({ stickies, curveOn, pinsOnly, startLabel, color = "va
             selected={edit?.selectedId === s.id}
             shown={shownOf(s)}
             edit={edit}
-            style={delay(introOrder.get(s.id)!)}
+            style={{ ...(noteColors && stickyVars(noteColors[s.id])), ...delay(introOrder.get(s.id)!) }}
+            picked={picked === s.id}
+            onPick={!edit ? onPick : undefined}
           />
         ))}
       {scale > 0 &&
@@ -234,8 +245,9 @@ function CurvePath({ d, color, drawKey, introDelay }: { d: string; color: string
   );
 }
 
-function Note({ s, scale, selected, shown, edit, style }: {
+function Note({ s, scale, selected, shown, edit, style, picked, onPick }: {
   s: Sticky; scale: number; selected: boolean; shown: boolean; edit?: BoardEdit; style?: React.CSSProperties;
+  picked?: boolean; onPick?: (id: string) => void;
 }) {
   const r = boxRect(s);
   const textRef = useRef<HTMLTextAreaElement & HTMLDivElement>(null);
@@ -254,12 +266,22 @@ function Note({ s, scale, selected, shown, edit, style }: {
   }, [selected]);
 
   const toolsBelow = r.by < 40;
-  const cls = ["note", "intro-pop", selected && "sel", !shown && "concealed", over && "over", toolsBelow && "tools-below"].filter(Boolean).join(" ");
+  const cls = ["note", "intro-pop", selected && "sel", picked && "picked", onPick && "pickable", !shown && "concealed", over && "over", toolsBelow && "tools-below"].filter(Boolean).join(" ");
   return (
     <div
       data-sticky={s.id}
       className={cls}
       style={{ left: r.bx * scale, top: r.by * scale, width: r.w * scale, height: r.h * scale, zIndex: s.z, ...style }}
+      {...(onPick && shown && {
+        role: "button",
+        tabIndex: 0,
+        "aria-pressed": !!picked,
+        "aria-label": `Sticky: ${s.text.trim() || "(empty)"}`,
+        onClick: () => onPick(s.id),
+        onKeyDown: (e: React.KeyboardEvent) => {
+          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(s.id); }
+        },
+      })}
     >
       {selected && edit && (
         <>

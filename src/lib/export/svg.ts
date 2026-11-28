@@ -1,6 +1,7 @@
 import { curvePath, makeCurve } from "@/lib/gram/curve";
 import { boxRect, chartGeom, clamp, connectorEnd, type Geom } from "@/lib/gram/geometry";
 import type { Region } from "@/lib/gram/regions";
+import { stickyPalette, type StickyColorMap } from "@/lib/gram/stickyColors";
 import type { Pin, Sticky } from "@/lib/gram/types";
 import { clip, esc, fitText, wrap, type Measure } from "./text";
 
@@ -14,7 +15,7 @@ const { W, H } = EXPORT_SIZE;
 const M = 48;
 const PAL = {
   bg: "#f4f6f9", chart: "#ffffff", fg: "#1b2030", muted: "#5b6377", line: "#d6dbe5", grid: "#e7ebf2",
-  ink: "#2346a8", paper: "#ffe98a", edge: "#e8cf5c", paperInk: "#3a3000", hl: "#ffc400",
+  ink: "#2346a8", hl: "#ffc400",
 };
 export const EXPORT_FONT = "'Helvetica Neue', Helvetica, Arial, sans-serif";
 const EMOJI_FONT = "'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif";
@@ -28,6 +29,8 @@ export type GramExport = Common & {
   curveOn: boolean;
   pinsOnly: boolean;
   color: string;
+  /** The Researcher's colour per Sticky; Stickies not listed are yellow. */
+  stickyColors?: StickyColorMap;
 };
 export type OverlayExport = Common & {
   kind: "overlay";
@@ -125,10 +128,11 @@ export function buildExportSvg(input: ExportInput, measure: Measure): string {
     }
     for (const { s, r, shown } of boxes) {
       if (!shown) continue;
+      const paper = stickyPalette(input.stickyColors?.[s.id]);
       const fit = fitText(s.text, r, measure);
-      body += `<rect x="${r.bx + 3}" y="${r.by + 4}" width="${r.w}" height="${r.h}" fill="${PAL.edge}"/>`;
-      body += `<rect x="${r.bx}" y="${r.by}" width="${r.w}" height="${r.h}" fill="${PAL.paper}" stroke="${PAL.edge}"/>`;
-      body += `<text font-family="${EXPORT_FONT}" font-size="${fit.size}" font-weight="500" fill="${PAL.paperInk}">${tspans(fit.lines, r.bx + 9, r.by + 9 + fit.size * 0.92, fit.lineHeight)}</text>`;
+      body += `<rect x="${r.bx + 3}" y="${r.by + 4}" width="${r.w}" height="${r.h}" fill="${paper.edge}"/>`;
+      body += `<rect x="${r.bx}" y="${r.by}" width="${r.w}" height="${r.h}" fill="${paper.paper}" stroke="${paper.edge}"/>`;
+      body += `<text font-family="${EXPORT_FONT}" font-size="${fit.size}" font-weight="500" fill="${paper.ink}">${tspans(fit.lines, r.bx + 9, r.by + 9 + fit.size * 0.92, fit.lineHeight)}</text>`;
     }
     for (const { r } of boxes) body += `<circle cx="${r.px}" cy="${r.py}" r="7" fill="${input.color}" stroke="#ffffff" stroke-width="3"/>`;
   }

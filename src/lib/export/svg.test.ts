@@ -35,6 +35,16 @@ describe("wrap and fitText", () => {
 });
 
 describe("buildExportSvg", () => {
+  it("draws each Sticky in the Researcher's colour for it, yellow otherwise", () => {
+    const two = [sticky(), sticky({ id: "s2", u: 0.7, text: "Reorg" })];
+    const plain = buildExportSvg(gram({ stickies: two }), measure);
+    expect(plain).toContain('fill="#ffe98a"');
+    expect(plain).not.toContain('fill="#c7e3ff"');
+    const coloured = buildExportSvg(gram({ stickies: two, stickyColors: { s2: "blue" } }), measure);
+    expect(coloured).toContain('fill="#ffe98a"');
+    expect(coloured).toContain('fill="#c7e3ff"');
+  });
+
   it("escapes what people typed", () => {
     const svg = buildExportSvg(gram({ stickies: [sticky({ text: "<script>alert(1)</script> & co" })] }), measure);
     expect(svg).not.toContain("<script>");

@@ -1,12 +1,15 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useTransition } from "react";
+import { setStickyColor } from "@/app/r/actions";
 import { ExportButton, type Exportable } from "@/components/ExportDialog";
+import { StickyColorPicker } from "@/components/StickyColorPicker";
 import { curvePath, makeCurve } from "@/lib/gram/curve";
 import { CHART, chartGeom as g } from "@/lib/gram/geometry";
 import { colorFor } from "@/lib/gram/palette";
 import { BAND_NAME, CLOSENESS, GRID, computeRegions, pinsNear, type Closeness, type Region } from "@/lib/gram/regions";
+import { DEFAULT_STICKY_COLOR, stickyVars, withStickyColor, type StickyColor, type StickyColorMap } from "@/lib/gram/stickyColors";
 import type { Sticky } from "@/lib/gram/types";
 
 export type OverlayGram = {
@@ -18,6 +21,7 @@ export type OverlayGram = {
   stickies: Sticky[];
   curveOn: boolean;
   pinsOnly: boolean;
+  stickyColors: StickyColorMap;
 };
 
 type Props = { projectId: string; projectName: string; primer: string; grams: OverlayGram[] };
@@ -43,6 +47,25 @@ export function Overlay({ projectId, projectName, primer, grams }: Props) {
   const [open, setOpen] = useState<{ regions: Region[]; index: number } | null>(null);
   // Or a single Sticky, picked by clicking its pin. Works anywhere, highlighted or not.
   const [pick, setPick] = useState<{ userId: string; stickyId: string } | null>(null);
+  // The Researcher's Sticky colours, per Gram. Changed here or on a Gram's own page.
+  const [colors, setColors] = useState<Record<string, StickyColorMap>>(() =>
+    Object.fromEntries(grams.map((gr) => [gr.gramId, gr.stickyColors])),
+  );
+  const [colorError, setColorError] = useState<string | null>(null);
+  const [, startTransition] = useTransition();
+
+  function recolour(gramId: string, stickyId: string, c: StickyColor) {
+    const before = colors[gramId] ?? {};
+    setColors((m) => ({ ...m, [gramId]: withStickyColor(m[gramId] ?? {}, stickyId, c) }));
+    setColorError(null);
+    startTransition(async () => {
+      const res = await setStickyColor(projectId, gramId, stickyId, c);
+      if ("error" in res) {
+        setColors((m) => ({ ...m, [gramId]: before }));
+        setColorError(res.error ?? "Couldn't save the colour.");
+      }
+    });
+  }
 
   const visible = people.filter((p) => on.has(p.userId));
   const withCurves = visible.filter((p) => p.curve);
@@ -111,7 +134,7 @@ export function Overlay({ projectId, projectName, primer, grams }: Props) {
         title: `${a ? p.anonName : p.displayName}'s Gram`,
         subtitle: `${projectName} · Starts: "${p.startLabel || "—"}"`,
         anon: a, exportedOn: today(), primer, startLabel: p.startLabel,
-        stickies: p.stickies, curveOn: p.curveOn, pinsOnly: p.pinsOnly, color: p.color,
+        stickies: p.stickies, curveOn: p.curveOn, pinsOnly: p.pinsOnly, color: p.color, stickyColors: colors[p.gramId],
       }),
     })),
   ];
@@ -191,6 +214,9 @@ export function Overlay({ projectId, projectName, primer, grams }: Props) {
             <StickyDetail
               person={picked.person}
               sticky={picked.sticky}
+              color={colors[picked.person.gramId]?.[picked.sticky.id] ?? DEFAULT_STICKY_COLOR}
+              onColor={(c) => recolour(picked.person.gramId, picked.sticky.id, c)}
+              error={colorError}
               name={name}
               projectId={projectId}
               onClose={() => setPick(null)}
@@ -210,6 +236,7 @@ export function Overlay({ projectId, projectName, primer, grams }: Props) {
             <RegionDetail
               reg={sel}
               people={people}
+              colors={colors}
               on={on}
               name={name}
               projectId={projectId}
@@ -222,9 +249,12 @@ export function Overlay({ projectId, projectName, primer, grams }: Props) {
   );
 }
 
-function StickyDetail({ person, sticky, name, projectId, onClose }: {
+function StickyDetail({ person, sticky, color, onColor, error, name, projectId, onClose }: {
   person: OverlayGram & { color: string; anonName: string };
   sticky: Sticky;
+  color: StickyColor;
+  onColor: (c: StickyColor) => void;
+  error: string | null;
   name: (p: { anonName: string; displayName: string }) => string;
   projectId: string;
   onClose: () => void;
@@ -241,16 +271,19 @@ function StickyDetail({ person, sticky, name, projectId, onClose }: {
       <p className="small muted">
         Starts &quot;{person.startLabel || "—"}&quot;. This Sticky is {where}, about {Math.round(sticky.u * 100)}% of the way from their start to now.
       </p>
-      <p className="said">{sticky.text.trim() || <em>(empty Sticky, pin only)</em>} <span className="mono small">{sticky.v >= 0 ? "+" : ""}{sticky.v.toFixed(2)}</span></p>
+      <p className="said" style={stickyVars(color)}>{sticky.text.trim() || <em>(empty Sticky, pin only)</em>} <span className="mono small">{sticky.v >= 0 ? "+" : ""}{sticky.v.toFixed(2)}</span></p>
+      <div className="row small" style={{ gap: 8 }}>Colour <StickyColorPicker value={color} onChange={onColor} /></div>
+      {error && <p className="error small" role="alert">{error}</p>}
       {sticky.hidden && <p className="small muted">They hid this note on their Gram.</p>}
       <Link className="small" href={`/r/p/${projectId}/gram/${person.gramId}`}>Open {name(person)}&apos;s Gram</Link>
     </>
   );
 }
 
-function RegionDetail({ reg, people, on, name, projectId, onClose }: {
+function RegionDetail({ reg, people, colors, on, name, projectId, onClose }: {
   reg: Region;
   people: (OverlayGram & { color: string; anonName: string })[];
+  colors: Record<string, StickyColorMap>;
   on: Set<string>;
   name: (p: { anonName: string; displayName: string }) => string;
   projectId: string;
@@ -277,7 +310,7 @@ function RegionDetail({ reg, people, on, name, projectId, onClose }: {
               <Link className="small" href={`/r/p/${projectId}/gram/${p.gramId}`}>Open Gram</Link>
             </div>
             {said.length ? said.map((s) => (
-              <p key={s.id} className="said">{s.text.trim() || <em>(empty Sticky, pin only)</em>} <span className="mono small">{s.v >= 0 ? "+" : ""}{s.v.toFixed(2)}</span></p>
+              <p key={s.id} className="said" style={stickyVars(colors[p.gramId]?.[s.id])}>{s.text.trim() || <em>(empty Sticky, pin only)</em>} <span className="mono small">{s.v >= 0 ? "+" : ""}{s.v.toFixed(2)}</span></p>
             )) : <p className="small muted"><em>No Sticky here. Only their curve passes through.</em></p>}
           </div>
         );
