@@ -193,6 +193,10 @@ dialog.walkthrough::backdrop { background: rgba(10, 12, 20, 0.55); }
 @media (max-width: 1023px) { .ov-grid { grid-template-columns: minmax(0, 1fr); } }
 .ov-board { aspect-ratio: 1200 / 680; cursor: pointer; }
 .board-svg .hot { fill: var(--hl); }
+.ov-pin { cursor: pointer; outline: none; }
+.ov-pin:hover circle:last-child, .ov-pin:focus-visible circle:last-child { r: 6.5px; }
+.ov-pin:focus-visible .ov-pin-ring, .ov-pin-ring { fill: none; stroke-width: 2; }
+.ov-pin:focus-visible circle:first-child { stroke: var(--fg); stroke-width: 1.5; }
 .board-svg .sel-edge { stroke: var(--hl-edge); stroke-width: 2; fill: none; stroke-linecap: square; }
 .person { display: inline-flex; align-items: center; gap: 7px; border: 1px solid var(--line); background: var(--surface); border-radius: 999px;
   padding: 5px 12px 5px 8px; cursor: pointer; font-size: 13px; font-weight: 600; }

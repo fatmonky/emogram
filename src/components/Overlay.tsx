@@ -41,6 +41,8 @@ export function Overlay({ projectId, projectName, primer, grams }: Props) {
   const [anon, setAnon] = useState(false);
   // While an area is open its highlights are frozen, so switching people off only changes the list.
   const [open, setOpen] = useState<{ regions: Region[]; index: number } | null>(null);
+  // Or a single Sticky, picked by clicking its pin. Works anywhere, highlighted or not.
+  const [pick, setPick] = useState<{ userId: string; stickyId: string } | null>(null);
 
   const visible = people.filter((p) => on.has(p.userId));
   const withCurves = visible.filter((p) => p.curve);
@@ -68,7 +70,20 @@ export function Overlay({ projectId, projectName, primer, grams }: Props) {
       }
     });
     setOpen(best >= 0 ? { regions, index: best } : null);
+    setPick(null);
   }
+
+  function pickSticky(userId: string, stickyId: string) {
+    setOpen(null);
+    setPick((cur) => (cur?.userId === userId && cur.stickyId === stickyId ? null : { userId, stickyId }));
+  }
+
+  const picked = (() => {
+    if (!pick) return null;
+    const person = people.find((p) => p.userId === pick.userId && on.has(p.userId));
+    const sticky = person?.stickies.find((s) => s.id === pick.stickyId);
+    return person && sticky ? { person, sticky } : null;
+  })();
 
   const exportables: Exportable[] = [
     {
@@ -142,27 +157,53 @@ export function Overlay({ projectId, projectName, primer, grams }: Props) {
               <rect key={`${i}-${j}-${r}`} className="hot" x={g.l + j * cw} y={g.t + r * ch} width={cw + 0.4} height={ch + 0.4} />
             )))}
             {sel && <path className="sel-edge" d={outline(sel, cw, ch)} />}
-            {withCurves.map((p) => (
-              <g key={p.userId} opacity={sel && !sel.ids.has(p.userId) ? 0.15 : 1}>
-                <path d={curvePath(p.curve!, g)} fill="none" stroke={p.color} strokeWidth={3} strokeLinecap="round" />
-                {p.stickies.map((s) => (
-                  <circle key={s.id} cx={g.x(s.u)} cy={g.y(s.v)} r={4.5} fill={p.color}><title>{`${name(p)}: ${s.text || "(empty Sticky)"}`}</title></circle>
-                ))}
+            {visible.map((p) => (
+              <g key={p.userId} opacity={(sel && !sel.ids.has(p.userId)) || (picked && picked.person.userId !== p.userId) ? 0.2 : 1}>
+                {p.curve && <path d={curvePath(p.curve, g)} fill="none" stroke={p.color} strokeWidth={3} strokeLinecap="round" />}
+                {p.stickies.map((s) => {
+                  const isPicked = picked?.sticky.id === s.id && picked.person.userId === p.userId;
+                  const label = `${name(p)}: ${s.text.trim() || "(empty Sticky)"}`;
+                  return (
+                    <g
+                      key={s.id}
+                      className="ov-pin"
+                      role="button"
+                      tabIndex={0}
+                      aria-label={label}
+                      aria-pressed={isPicked}
+                      onClick={(e) => { e.stopPropagation(); pickSticky(p.userId, s.id); }}
+                      onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pickSticky(p.userId, s.id); } }}
+                    >
+                      <title>{label}</title>
+                      <circle cx={g.x(s.u)} cy={g.y(s.v)} r={11} fill="transparent" />
+                      {isPicked && <circle className="ov-pin-ring" cx={g.x(s.u)} cy={g.y(s.v)} r={10} stroke={p.color} />}
+                      <circle cx={g.x(s.u)} cy={g.y(s.v)} r={isPicked ? 6.5 : 4.5} fill={p.color} />
+                    </g>
+                  );
+                })}
               </g>
             ))}
           </svg>
         </div>
 
         <aside className="card ov-panel" aria-live="polite">
-          {!sel ? (
+          {picked ? (
+            <StickyDetail
+              person={picked.person}
+              sticky={picked.sticky}
+              name={name}
+              projectId={projectId}
+              onClose={() => setPick(null)}
+            />
+          ) : !sel ? (
             <>
               <h3>{regions.length ? `${regions.length} highlighted area${regions.length > 1 ? "s" : ""}` : "No highlighted areas"}</h3>
               <p className="small muted">
                 {regions.length
-                  ? "Click a yellow area to see who is there and what their Stickies said."
+                  ? "Click a yellow area to see who is there and what their Stickies said, or click any dot to read that one Sticky."
                   : withCurves.length < 2
-                    ? "Highlights appear once at least two people with a curve are switched on."
-                    : `No spot has ${thr} or more curves close together. Lower the number or choose "roughly together".`}
+                    ? "Highlights appear once at least two people with a curve are switched on. Click any dot to read its Sticky."
+                    : `No spot has ${thr} or more curves close together. Lower the number or choose "roughly together". Click any dot to read its Sticky.`}
               </p>
             </>
           ) : (
@@ -178,6 +219,32 @@ export function Overlay({ projectId, projectName, primer, grams }: Props) {
         </aside>
       </div>
     </div>
+  );
+}
+
+function StickyDetail({ person, sticky, name, projectId, onClose }: {
+  person: OverlayGram & { color: string; anonName: string };
+  sticky: Sticky;
+  name: (p: { anonName: string; displayName: string }) => string;
+  projectId: string;
+  onClose: () => void;
+}) {
+  const where = sticky.v > 0.25 ? "a high point" : sticky.v < -0.25 ? "a low point" : "around neutral";
+  return (
+    <>
+      <div className="row" style={{ gap: 8 }}>
+        <span className="swatch" style={{ "--c": person.color } as React.CSSProperties} />
+        <h3 style={{ margin: 0 }}>{name(person)}</h3>
+        <span className="spacer" />
+        <button type="button" className="btn quiet small" onClick={onClose}>Close</button>
+      </div>
+      <p className="small muted">
+        Starts &quot;{person.startLabel || "—"}&quot;. This Sticky is {where}, about {Math.round(sticky.u * 100)}% of the way from their start to now.
+      </p>
+      <p className="said">{sticky.text.trim() || <em>(empty Sticky, pin only)</em>} <span className="mono small">{sticky.v >= 0 ? "+" : ""}{sticky.v.toFixed(2)}</span></p>
+      {sticky.hidden && <p className="small muted">They hid this note on their Gram.</p>}
+      <Link className="small" href={`/r/p/${projectId}/gram/${person.gramId}`}>Open {name(person)}&apos;s Gram</Link>
+    </>
   );
 }
 

@@ -104,8 +104,13 @@ test("Researcher sets up a Project, an Interviewee fills in a Gram, the Research
 
   // ---- Researcher: Overlay, the Gram, export ----
   await r.reload();
-  await expect(r.getByRole("button", { name: /Alex Tan/ })).toBeVisible();
+  await expect(r.getByRole("button", { name: "Alex Tan", exact: true })).toBeVisible();
   await r.screenshot({ path: `${shots}/5-overlay.png`, fullPage: true });
+  // Any pin can be opened on its own, highlighted or not.
+  await r.getByRole("button", { name: "Alex Tan: Reorg" }).click();
+  await expect(r.locator(".ov-panel .said")).toHaveText(/Reorg/);
+  await r.screenshot({ path: `${shots}/5b-overlay-sticky.png`, fullPage: true });
+  await r.locator(".ov-panel").getByRole("button", { name: "Close" }).click();
   await r.getByRole("button", { name: "Export" }).click();
   await r.getByLabel("Remove names, for sharing with a client").check();
   await r.getByRole("radio", { name: "PDF" }).check();
@@ -118,6 +123,12 @@ test("Researcher sets up a Project, an Interviewee fills in a Gram, the Research
   await r.goto(r.url().replace(/\/overlay$/, ""));
   await r.getByRole("link", { name: "Done · view" }).click();
   await expect(r.getByRole("heading", { name: "Alex Tan's Gram" })).toBeVisible();
+  // The Researcher can lay a curve over the Gram whatever the Interviewee chose.
+  const showCurve = r.getByLabel("Show curve");
+  const was = await showCurve.isChecked();
+  await showCurve.setChecked(!was);
+  await expect(showCurve).toBeChecked({ checked: !was });
+  if (was) await showCurve.check();
   await r.screenshot({ path: `${shots}/7-researcher-gram.png`, fullPage: true });
 });
 
