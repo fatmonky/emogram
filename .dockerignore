@@ -1,0 +1,14 @@
+node_modules
+.next
+.next-e2e
+dist-scripts
+test-results
+playwright-report
+prototypes
+.git
+.env*
+!.env.example
+*.tsbuildinfo
+npm-debug.log*
+.DS_Store
+backups

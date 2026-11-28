@@ -1,0 +1,1 @@
+ALTER TABLE "grams" ADD COLUMN "sticky_colors" jsonb DEFAULT '{}'::jsonb NOT NULL;
