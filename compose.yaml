@@ -1,0 +1,63 @@
+# Runs Emogram and its own Postgres on one machine.
+#   docker compose up --build        then open http://localhost:8080
+#   docker compose exec app node scripts/create-researcher.mjs <username> "<Display name>"
+#   docker compose exec backup backup.sh now     back up straight away
+#
+# Backups land in ./backups on this machine, outside Docker, so `docker compose down -v`
+# doesn't take them with it. Copy that folder off the machine too (see README).
+#
+# For a hosted copy, prefer a managed Postgres (backups, Singapore region) and run only the
+# app image with DATABASE_URL pointing at it.
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: emogram
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-emogram-local-only}
+      POSTGRES_DB: emogram
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U emogram -d emogram"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: emogram
+      PGPASSWORD: ${POSTGRES_PASSWORD:-emogram-local-only}
+      PGDATABASE: emogram
+      TZ: ${TZ:-Asia/Singapore}
+      BACKUP_AT: ${BACKUP_AT:-02:00}
+      BACKUP_KEEP: ${BACKUP_KEEP:-14}
+    volumes:
+      - ${BACKUP_PATH:-./backups}:/backups
+      - ./docker/backup.sh:/usr/local/bin/backup.sh:ro
+    entrypoint: ["sh", "/usr/local/bin/backup.sh"]
+
+  app:
+    build: .
+    image: emogram:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://emogram:${POSTGRES_PASSWORD:-emogram-local-only}@db:5432/emogram
+      # The address people use to reach the app; invite links are built from it.
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      # Plain http on a laptop. Remove (or set true) when served over https.
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    ports:
+      - "${APP_PORT:-8080}:3000"
+
+volumes:
+  db-data:

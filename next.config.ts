@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   // rendering model rather than Cache Components.
   cacheComponents: false,
   serverExternalPackages: ["@node-rs/argon2"],
+  // A self-contained server in .next/standalone, which the Docker image runs.
+  output: "standalone",
   // The end-to-end tests run a second dev server, which needs its own build folder.
   distDir: process.env.NEXT_DIST_DIR || ".next",
 };

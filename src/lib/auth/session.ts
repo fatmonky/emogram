@@ -18,7 +18,9 @@ export async function startSession(userId: string) {
   (await cookies()).set(COOKIE, token, {
     httpOnly: true,
     sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
+    // Secure (HTTPS-only) in production. COOKIE_SECURE=false allows a production build over
+    // plain http, e.g. the Docker image on a laptop.
+    secure: process.env.COOKIE_SECURE ? process.env.COOKIE_SECURE !== "false" : process.env.NODE_ENV === "production",
     path: "/",
     expires: expiresAt,
   });

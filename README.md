@@ -51,7 +51,57 @@ The end-to-end tests reset the `emogram_test` database every run.
 | Interviewee | `/invite/:token` join · `/g/:projectId` their Gram (laptop or desktop only) |
 | Everyone | `/sign-in` · `/account/password` |
 
-## Deploying
+## Running with Docker
+
+The `Dockerfile` builds one image that runs anywhere Docker does. On start it brings the
+database up to date, then serves the app on port 3000.
+
+**On one machine, with its own database** (`compose.yaml`):
+
+```bash
+docker compose up --build -d                      # then open http://localhost:8080
+docker compose exec app node scripts/create-researcher.mjs <username> "<Display name>"
+```
+
+The database lives in the `db-data` volume, so it survives restarts and rebuilds.
+`docker compose down -v` deletes it. To let others on your network join, set `APP_URL`
+to an address they can reach (e.g. `APP_URL=http://192.168.1.20:8080 docker compose up -d`),
+because invite links are built from it.
+
+**Backups** (compose only). The `backup` service saves the whole database every night at
+02:00 Singapore time to `./backups/emogram-<date>.dump` and keeps the newest 14. Change this
+with `BACKUP_AT`, `BACKUP_KEEP` and `BACKUP_PATH`.
+
+```bash
+docker compose exec backup backup.sh now          # back up straight away
+docker compose logs backup                        # see when backups ran
+```
+
+A backup on the same machine won't survive that machine being lost, so copy `./backups`
+somewhere else as well, e.g. a nightly `rclone sync ./backups <cloud-remote>:emogram-backups`
+from cron, or your host's volume snapshots.
+
+To restore one (this replaces everything in the database):
+
+```bash
+docker compose stop app
+docker compose exec -T db pg_restore --clean --if-exists --no-owner -U emogram -d emogram < backups/emogram-<date>.dump
+docker compose start app
+```
+
+**Hosted**: build and push the image, then run it with:
+
+| Variable | |
+| --- | --- |
+| `DATABASE_URL` | Required. A managed Postgres in Singapore (e.g. `ap-southeast-1`) is better than one in a container: it has backups. |
+| `APP_URL` | The public `https://` address, for invite links. |
+| `COOKIE_SECURE` | Leave unset when served over https. `false` only for plain http (the compose file sets this). |
+| `SKIP_MIGRATIONS` | `1` if you run migrations as their own step, e.g. when running several copies. |
+
+Any container host with a Singapore region works (e.g. Google Cloud Run, AWS App Runner or
+ECS, Fly.io, Render, DigitalOcean App Platform, or a plain VM). Put it behind https.
+
+## Deploying without Docker
 
 Host the app and the database in a Singapore region (for example Vercel with Neon or
 Supabase in `ap-southeast-1`), set `DATABASE_URL`, run `npm run db:migrate`, and set
