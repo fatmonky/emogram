@@ -1,0 +1,49 @@
+import { expect, test } from "@playwright/test";
+
+// The front page, and anyone creating their own Researcher account from it.
+test("A visitor reads the front page and creates a Researcher account", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "How a Project runs" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /fatmonky\/emogram on GitHub/ })).toHaveAttribute(
+    "href",
+    "https://github.com/fatmonky/emogram",
+  );
+  // Every screenshot loads
+  for (const img of await page.locator("img.shot").all()) {
+    await img.scrollIntoViewIfNeeded();
+    await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+  }
+
+  await page.getByRole("link", { name: "Create a Researcher account" }).first().click();
+  await expect(page).toHaveURL(/\/sign-up$/);
+  const fill = async (username: string, password: string, confirm = password) => {
+    await page.getByLabel("Your name").fill("Front Page Researcher");
+    await page.getByLabel("Choose a username").fill(username);
+    await page.getByLabel("Choose a password").fill(password);
+    await page.getByLabel("Password again").fill(confirm);
+    await page.getByRole("button", { name: "Create account" }).click();
+  };
+
+  await fill("front-page-r", "front-page-pass-1", "front-page-pass-2");
+  await expect(page.getByRole("alert")).toHaveText("The two passwords don't match.");
+
+  await fill("front-page-r", "front-page-pass-1");
+  await expect(page.getByRole("heading", { name: "Your Projects" })).toBeVisible();
+  await expect(page).toHaveURL(/\/r$/);
+  // The top bar leads back to the Projects from anywhere
+  await page.goto("/account/password");
+  await page.getByRole("banner").getByRole("link", { name: "Your Projects" }).click();
+  await expect(page.getByRole("heading", { name: "Your Projects" })).toBeVisible();
+
+  // Signed in, the front page offers the way back instead of sign-up
+  await page.goto("/");
+  await expect(page.getByRole("link", { name: "Go to your Projects" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Create a Researcher account" })).toHaveCount(0);
+
+  // The username is now taken
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL(/\/sign-in$/);
+  await page.goto("/sign-up");
+  await fill("front-page-r", "front-page-pass-1");
+  await expect(page.getByRole("alert")).toContainText('The username "front-page-r" is taken.');
+});

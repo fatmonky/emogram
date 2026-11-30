@@ -15,7 +15,7 @@
 
 (let [input (json/parse-string (slurp *in*) true)
       root (or (System/getenv "CLAUDE_PROJECT_DIR") ".")
-      run (fn [& args] (apply shell {:dir root :out :string :err :string :continue true} args))
+      run (fn [& args] (apply shell {:dir root :in "" :out :string :err :string :continue true} args))
       changed (->> (str/split-lines (:out (run "git" "status" "--porcelain" "--untracked-files=all")))
                    (map #(str/trim (subs % (min 3 (count %)))))
                    (map #(last (str/split % #" -> ")))

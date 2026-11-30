@@ -3,6 +3,7 @@
   (:require [emogram.client.api :as api]
             [emogram.client.pages.account :as account]
             [emogram.client.pages.grams :as grams]
+            [emogram.client.pages.home :as home]
             [emogram.client.pages.researcher :as researcher]
             [emogram.client.router :as router]
             [emogram.client.ui :as ui]
@@ -14,8 +15,9 @@
 
 (def ^:private pages
   ;; page -> [component role]; role nil means anyone, :any means any signed-in user.
-  {:home [account/home-page nil]
+  {:home [home/home-page nil]
    :sign-in [account/sign-in-page nil]
+   :sign-up [account/sign-up-page nil]
    :password [account/password-page nil]
    :invite [account/invite-page nil]
    :g-home [grams/g-home-page "interviewee"]

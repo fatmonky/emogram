@@ -23,13 +23,13 @@
 
 ;; ---------- The signed-in user ----------
 
-(defonce session (r/atom {:loaded false :user nil}))
+(defonce session (r/atom {:loaded false :user nil :researcher-signup false}))
 
 (defn refresh-user!
   "Loads who is signed in. A promise of the user, or nil."
   []
   (p/let [{:keys [body]} (request :get "/api/me")]
-    (reset! session {:loaded true :user (:user body)})
+    (reset! session {:loaded true :user (:user body) :researcher-signup (true? (:researcher-signup body))})
     (:user body)))
 
 (defn home-for [{:keys [role]}] (if (= role "researcher") "/r" "/g"))

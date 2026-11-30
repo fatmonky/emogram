@@ -56,6 +56,9 @@ services:
       APP_URL: ${APP_URL:-http://localhost:8080}
       # Plain http on a laptop. Remove (or set true) when served over https.
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      # Anyone can create a Researcher account at /sign-up. Set to off to allow only
+      # accounts made with create-researcher.
+      RESEARCHER_SIGNUP: ${RESEARCHER_SIGNUP:-on}
     ports:
       - "${APP_PORT:-8080}:3000"
 

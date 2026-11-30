@@ -93,6 +93,27 @@
           [:p.small.muted [:em "No Sticky here. Only their curve passes through."]])])
      (when (seq off) [:p.small.muted (str "Switched off: " (str/join ", " (map name off)))])]))
 
+(defn- export-highlights
+  "Each highlighted area for the export, numbered in order: who is there and the Stickies they
+  left near it. Notes their Interviewee hid, or a Gram showing pins only, stay out."
+  [shown-regions visible colors anon]
+  (vec (map-indexed
+        (fn [i reg]
+          (let [here (filterv #((:ids reg) (:user-id %)) visible)]
+            {:n (inc i)
+             :title (str (regions/band-name (:band reg)) ": " (count here) " of " (count visible) " people")
+             :detail (str "About " (js/Math.round (* (:u0 reg) 100)) "–" (js/Math.round (* (:u1 reg) 100))
+                          "% of the way from each person's start to now")
+             :people (for [p here]
+                       {:label (if anon (:anon-name p) (:display-name p))
+                        :color (:color p)
+                        :notes (if (:pins-only p)
+                                 []
+                                 (for [s (sort-by :u (regions/pins-near reg (:stickies p)))
+                                       :when (and (not (:hidden s)) (not (str/blank? (:text s))))]
+                                   {:text (:text s) :color (get-in colors [(:gram-id p) (:id s)])}))})}))
+        shown-regions)))
+
 (defn overlay [{:keys [project grams]}]
   (let [{project-id :id project-name :name primer :primer} project
         people (react/useMemo (fn [] (vec (map-indexed (fn [i gr] (assoc gr :color (color-for (:color-index gr))
@@ -153,7 +174,8 @@
                                       :legend (for [p with-curves] {:label (if a (:anon-name p) (:display-name p)) :color (:color p)
                                                                     :start (if (str/blank? (:start-label p)) "—" (:start-label p))})
                                       :curves (for [p with-curves] {:color (:color p) :pins (:stickies p)})
-                                      :regions shown-regions :grid regions/grid})}]
+                                      :regions shown-regions :grid regions/grid
+                                      :highlights (export-highlights shown-regions with-curves colors a)})}]
                           (for [p people]
                             {:key (:user-id p) :label (str (:display-name p) "'s Gram") :anon-allowed true
                              :file-base (fn [a] (str (if a (:anon-name p) (:display-name p)) " gram"))

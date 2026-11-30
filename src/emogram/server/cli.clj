@@ -6,7 +6,8 @@
         before the app starts.
     create-researcher <username> \"<Display name>\"
         Creates a Researcher with a temporary password, which they change when they first
-        sign in. Researchers can't sign up through the app; Interviewees join by invite link.
+        sign in. (Researchers can also sign up at /sign-up unless RESEARCHER_SIGNUP=off;
+        Interviewees join by invite link.)
     new-migration <name>
         Adds an empty migration to drizzle/.
 

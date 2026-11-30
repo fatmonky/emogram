@@ -25,13 +25,12 @@
   [s]
   (p/create
    (fn [resolve reject]
-     (let [img (js/Image.)
-           {:keys [W H]} svg/export-size]
+     (let [img (js/Image.)]
        (set! (.-onload img)
              (fn []
                (let [c (.createElement js/document "canvas")
-                     _ (set! (.-width c) (* 2 W))
-                     _ (set! (.-height c) (* 2 H))
+                     _ (set! (.-width c) (* 2 (.-naturalWidth img)))
+                     _ (set! (.-height c) (* 2 (.-naturalHeight img)))
                      x (.getContext c "2d")]
                  (set! (.-fillStyle x) "#ffffff")
                  (.fillRect x 0 0 (.-width c) (.-height c))
@@ -43,23 +42,30 @@
 (defn- to-blob [^js c type]
   (p/create (fn [resolve reject] (.toBlob c #(if % (resolve %) (reject (js/Error. "Couldn't encode the image."))) type 0.92))))
 
+(defn- pdf
+  "A promise of an A4 landscape PDF with one SVG per page, each fitted inside a margin."
+  [pages]
+  (p/let [canvases (p/all (map rasterize pages))]
+    (let [doc (jsPDF. #js {:orientation "landscape" :unit "pt" :format "a4"})
+          pw (.. doc -internal -pageSize (getWidth))
+          ph (.. doc -internal -pageSize (getHeight))]
+      (doseq [[i ^js c] (map-indexed vector canvases)]
+        (when (pos? i) (.addPage doc))
+        (let [k (min (/ (- pw 48) (.-width c)) (/ (- ph 48) (.-height c)))
+              w (* k (.-width c))
+              h (* k (.-height c))]
+          (.addImage doc c "PNG" (/ (- pw w) 2) (/ (- ph h) 2) w h nil "FAST")))
+      (.output doc "blob"))))
+
 (defn render-export
-  "A promise of the file, as a Blob."
-  [s fmt]
-  (if (= fmt "svg")
-    (p/resolved (js/Blob. #js [s] #js {:type "image/svg+xml"}))
+  "A promise of the file, as a Blob. `pages` (the PDF's pages, as SVGs) is a function, so
+  they're only laid out when a PDF is wanted."
+  [s pages fmt]
+  (case fmt
+    "svg" (p/resolved (js/Blob. #js [s] #js {:type "image/svg+xml"}))
+    "pdf" (pdf (pages))
     (p/let [c (rasterize s)]
-      (case fmt
-        "png" (to-blob c "image/png")
-        "jpg" (to-blob c "image/jpeg")
-        ;; PDF: the image on an A4 landscape page, with a margin.
-        "pdf" (let [doc (jsPDF. #js {:orientation "landscape" :unit "pt" :format "a4"})
-                    pw (.. doc -internal -pageSize (getWidth))
-                    ph (.. doc -internal -pageSize (getHeight))
-                    w (- pw 48)
-                    h (/ (* w (:H svg/export-size)) (:W svg/export-size))]
-                (.addImage doc c "PNG" 24 (/ (- ph h) 2) w h)
-                (.output doc "blob"))))))
+      (to-blob c (if (= fmt "jpg") "image/jpeg" "image/png")))))
 
 (defn download! [blob filename]
   (let [url (js/URL.createObjectURL blob)
@@ -75,16 +81,19 @@
   (let [[k set-k] (react/useState initial-key)
         [fmt set-fmt] (react/useState "png")
         [anon-wanted set-anon] (react/useState false)
+        [notes-wanted set-notes] (react/useState true)
         [status set-status] (react/useState "")
         [busy set-busy] (react/useState false)
         item (or (some #(when (= k (:key %)) %) items) (first items))
         anon (and anon-wanted (:anon-allowed item))
-        s (react/useMemo #(svg/build-export-svg ((:build item) anon) canvas-measure) #js [item anon])
+        input (react/useMemo #(assoc ((:build item) anon) :with-notes notes-wanted) #js [item anon notes-wanted])
+        has-notes (seq (:highlights input))
+        s (react/useMemo #(svg/build-export-svg input canvas-measure) #js [input])
         filename (svg/export-file-name ((:file-base item) anon) anon fmt)
         save (fn []
                (set-busy true)
                (set-status "Preparing the file…")
-               (-> (p/let [blob (render-export s fmt)]
+               (-> (p/let [blob (render-export s #(svg/build-export-pages input canvas-measure) fmt)]
                      (download! blob filename)
                      (set-status (str "Saved " filename)))
                    (p/catch #(set-status "Something went wrong making the file. Try another format."))
@@ -109,10 +118,16 @@
          [:label.check
           [:input {:type "checkbox" :checked anon-wanted :on-change #(set-anon (.. % -target -checked))}]
           [:span "Remove names, for sharing with a client"]])
+       (when has-notes
+         [:label.check
+          [:input {:type "checkbox" :checked notes-wanted :on-change #(set-notes (.. % -target -checked))}]
+          [:span "Number each highlight and list its Stickies"
+           [:small.muted {:style {:display "block"}}
+            "Below the chart; in a PDF, on the pages after it."]]])
        [:p.small.muted.mono {:style {:overflow-wrap "anywhere"}} filename]
        [:button.btn.primary {:type "button" :disabled busy :on-click save} "Save file"]
        [:p.small {:role "status"} status]
-       [:p.small.muted "Exports match the screen: hidden notes stay hidden, and the curve appears only once it's drawn. A PDF is a picture on an A4 page. Very long notes are cut off with \"…\"."]]]]))
+       [:p.small.muted "Exports match the screen: hidden notes stay hidden, and the curve appears only once it's drawn. A PDF is pictures on A4 pages. Very long notes are cut off with \"…\"."]]]]))
 
 (defn export-button
   "Opens the Export dialog. Each item is {:key :label :anon-allowed :file-base (fn [anon])

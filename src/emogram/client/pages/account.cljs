@@ -1,5 +1,5 @@
 (ns emogram.client.pages.account
-  "Home, signing in, choosing a password, and joining a Project from an invite link."
+  "Signing in, Researcher sign-up, choosing a password, and joining a Project from an invite link."
   (:require ["react" :as react]
             [emogram.client.api :as api]
             [emogram.client.router :refer [link]]
@@ -25,17 +25,6 @@
                               (:redirect body) (api/follow! body)
                               :else (set-state {}))))))))
 
-(defn home-page []
-  (ui/use-title nil)
-  (let [{:keys [user]} @api/session]
-    (ui/use-redirect (when user (if (:must-change-password user) "/account/password" (api/home-for user))))
-    [ui/page {:narrow true}
-     [:div.card
-      [:h1 "Emogram"]
-      [:p "Emotional seismograms, filled in at your own pace. Interviewees chart how they felt over time; Researchers layer everyone's Grams to see shared highs and lows."]
-      [:p.muted.small "Joining a Project? Open the invite link your Researcher sent you."]
-      [:div.row [link {:href "/sign-in" :class "btn primary"} "Sign in"]]]]))
-
 (defn sign-in-page []
   (ui/use-title "Sign in")
   (let [{:keys [user]} @api/session
@@ -49,7 +38,38 @@
        [field {:label "Password"} [:input {:name "password" :type "password" :auto-complete "current-password" :required true}]]
        [ui/error-text error]
        [:button.btn.primary {:disabled pending} (if pending "Signing in…" "Sign in")]]
-      [:p.small.muted "New here? Use the invite link your Researcher sent you. Forgotten your password? Ask your Researcher to reset it."]]]))
+      [:p.small.muted "Joining a Project? Use the invite link your Researcher sent you. Forgotten your password? Ask your Researcher to reset it."]
+      (when (:researcher-signup @api/session)
+        [:p.small "Running research? " [link {:href "/sign-up"} "Create a Researcher account"]])]]))
+
+(defn sign-up-page []
+  (ui/use-title "Create a Researcher account")
+  (let [{:keys [user researcher-signup]} @api/session
+        {:keys [error pending on-submit]} (use-form :post "/api/sign-up")]
+    (ui/use-redirect (when user (api/home-for user)))
+    [ui/page {:narrow true}
+     (if-not researcher-signup
+       [:div.card
+        [:h1 "Sign-up is closed"]
+        [:p "Researcher accounts on this Emogram are made by whoever runs it. Ask them for one."]
+        [:p.small.muted "Joining a Project as an Interviewee? Open the invite link your Researcher sent you."]
+        [:div.row [link {:href "/sign-in" :class "btn"} "Sign in"]]]
+       [:div.card
+        [:h1 "Create a Researcher account"]
+        [:p "Researchers run Projects: write a Primer, invite Interviewees, and compare their Grams in the Overlay. You'll see only your own Projects."]
+        [:form.stack {:on-submit on-submit}
+         [field {:label "Your name" :hint "Interviewees see this on their invite."}
+          [:input {:name "display-name" :auto-complete "name" :required true :max-length 80}]]
+         [field {:label "Choose a username" :hint "3 to 32 characters: letters, numbers, dots, dashes or underscores."}
+          [:input {:name "username" :auto-complete "username" :required true}]]
+         [field {:label "Choose a password" :hint "At least 10 characters."}
+          [:input {:name "password" :type "password" :auto-complete "new-password" :min-length 10 :required true}]]
+         [field {:label "Password again"}
+          [:input {:name "confirm" :type "password" :auto-complete "new-password" :required true}]]
+         [ui/error-text error]
+         [:button.btn.primary {:disabled pending} (if pending "Creating…" "Create account")]]
+        [:p.small.muted "Joining a Project as an Interviewee? Use the invite link instead. Already have an account? "
+         [link {:href "/sign-in"} "Sign in"]]])]))
 
 (defn password-page []
   (ui/use-title "Password")

@@ -41,7 +41,39 @@
 ;; ---------- Account ----------
 
 (defn me [req]
-  (ok {:user (user-json (auth/current-user req))}))
+  (ok {:user (user-json (auth/current-user req))
+       :researcher-signup (env/researcher-signup?)}))
+
+(defn- new-account
+  "The cleaned-up name and username for a new account, or {:error ...} saying what's wrong."
+  [{:keys [display-name username password confirm]}]
+  (let [name (str/trim (s display-name))
+        uname (auth/normalise-username (s username))]
+    (if-let [problem (cond
+                       (or (str/blank? name) (> (count name) 80)) "Enter your name (up to 80 characters)."
+                       (not uname) "Usernames are 3 to 32 characters: letters, numbers, dots, dashes or underscores."
+                       :else (check-new-password (s password) (s confirm)))]
+      {:error problem}
+      {:name name :username uname})))
+
+(defn- username-taken [uname where]
+  (str "The username \"" uname "\" is taken. Try another, or sign in " where "if it's yours."))
+
+(defn sign-up
+  "Creates a Researcher account and signs them in, when Researcher sign-up is on."
+  [{:keys [body] :as req}]
+  (let [values {:display-name (s (:display-name body)) :username (s (:username body))}
+        {:keys [error name username]} (new-account body)]
+    (cond
+      (not (env/researcher-signup?))
+      (http/json 403 {:error "Researcher sign-up is closed here. Ask whoever runs this Emogram for an account."})
+      error (http/json 400 {:error error :values values})
+      :else
+      (if-let [row (db/query-one "insert into users (username, display_name, password_hash, role) values (?, ?, ?, 'researcher')
+                                  on conflict do nothing returning id" [username name (auth/hash-password (:password body))])]
+        (do (auth/end-session req)
+            (with-cookie (ok {:redirect "/r"}) (auth/start-session (:id row))))
+        (http/json 400 {:error (username-taken username "") :values values})))))
 
 (defn sign-in [{:keys [body] :as req}]
   (auth/end-session req)
@@ -92,24 +124,20 @@
     (ok {:invite (when inv {:project-name (:name inv) :researcher-name (:researcher-name inv)})})))
 
 (defn join-new [{:keys [params body]}]
-  (let [{:keys [display-name username password confirm consent]} body
-        values {:display-name (s display-name) :username (s username)}
-        name (str/trim (s display-name))
-        uname (auth/normalise-username (s username))
+  (let [values {:display-name (s (:display-name body)) :username (s (:username body))}
+        {:keys [error name username]} (new-account body)
         inv (invite-by-token (:token params))
         problem (cond
                   (not inv) invite-gone
-                  (not (true? consent)) consent-missing
-                  (or (str/blank? name) (> (count name) 80)) "Enter your name (up to 80 characters)."
-                  (not uname) "Usernames are 3 to 32 characters: letters, numbers, dots, dashes or underscores."
-                  :else (check-new-password (s password) (s confirm)))]
+                  (not (true? (:consent body))) consent-missing
+                  :else error)]
     (if problem
       (http/json 400 {:error problem :values values})
       (if-let [row (db/query-one "insert into users (username, display_name, password_hash, role) values (?, ?, ?, 'interviewee')
-                                  on conflict do nothing returning id" [uname name (auth/hash-password password)])]
+                                  on conflict do nothing returning id" [username name (auth/hash-password (:password body))])]
         (do (join-project! (:id inv) (:id row))
             (with-cookie (ok {:redirect (str "/g/" (:id inv))}) (auth/start-session (:id row))))
-        (http/json 400 {:error (str "The username \"" uname "\" is taken. Try another, or sign in below if it's yours.") :values values})))))
+        (http/json 400 {:error (username-taken username "below ") :values values})))))
 
 (defn join-existing [{:keys [params body]}]
   (let [values {:username (s (:username body))}
@@ -356,6 +384,7 @@
 (def routes
   [[:get "/api/me" #'me]
    [:post "/api/sign-in" #'sign-in]
+   [:post "/api/sign-up" #'sign-up]
    [:post "/api/sign-out" #'sign-out]
    [:post "/api/account/password" #'change-password]
 

@@ -17,34 +17,38 @@ prototype that settled the interactions lives on the branch `prototype/emogram-s
 now. Yellow cells mark where at least the chosen number of people are close together. Click one
 to see whose Stickies fall there.
 
-![The Overlay for the example Project: seven Grams, with yellow cells where at least four people are close, and the Stickies behind one highlight listed by person](docs/images/overlay-highlight.png)
+![The Overlay for the example Project: seven Grams, with yellow cells where at least four people are close, and the Stickies behind one highlight listed by person](public/images/overlay-highlight.png)
 
 | A shared high point | A shared low point |
 | --- | --- |
-| ![The Overlay with a high point selected: both Interviewees' Stickies there are listed](docs/images/overlay-high-point.png) | ![The Overlay with a low point selected: both Interviewees' Stickies there are listed](docs/images/overlay-low-point.png) |
+| ![The Overlay with a high point selected: both Interviewees' Stickies there are listed](public/images/overlay-high-point.png) | ![The Overlay with a low point selected: both Interviewees' Stickies there are listed](public/images/overlay-low-point.png) |
 
 **A Project**, as the Researcher sees it: the invite link, each Interviewee and their Gram, and
 the Primer.
 
-![A Project page with its invite link, two Interviewees whose Grams are done, and the Primer](docs/images/project.png)
+![A Project page with its invite link, two Interviewees whose Grams are done, and the Primer](public/images/project.png)
 
 **One Interviewee's Gram**, opened by the Researcher. Every note shows here, including any the
 Interviewee hid.
 
-![A Researcher viewing one Interviewee's Gram, with five Stickies placed above and below the line](docs/images/researcher-gram-view.png)
+![A Researcher viewing one Interviewee's Gram, with five Stickies placed above and below the line](public/images/researcher-gram-view.png)
 
 ### Exports
 
 The Export dialog previews the file. "Remove names" swaps each name for "Interviewee 1",
 "Interviewee 2" and so on, for sharing with a client.
 
-![The Export dialog with a preview of the Overlay, the format buttons and "Remove names" ticked](docs/images/export-dialog.png)
+![The Export dialog with a preview of the Overlay, the format buttons and "Remove names" ticked](public/images/export-dialog.png)
 
 | Overlay, names removed | One Gram |
 | --- | --- |
-| ![An exported Overlay of seven Grams with names removed](docs/images/export-overlay-names-removed.png) | ![An exported Gram with its Primer and two Stickies](docs/images/export-my-gram.png) |
+| ![An exported Overlay of seven Grams with names removed](public/images/export-overlay-names-removed.png) | ![An exported Gram with its Primer and two Stickies](public/images/export-my-gram.png) |
 
-The same Overlay exported as [PNG](docs/images/export-overlay.png) and [SVG](docs/images/export-overlay.svg).
+For the Overlay, "Number each highlight and list its Stickies" (on by default) outlines and
+numbers each highlighted area, then lists who is in it and the full text of their Stickies
+there: below the chart in a PNG, JPG or SVG, and on the pages after the chart in a PDF.
+
+The same Overlay exported as [PNG](public/images/export-overlay.png) and [SVG](public/images/export-overlay.svg).
 
 ## Running it locally
 
@@ -57,12 +61,19 @@ cp .env.example .env.local          # then point DATABASE_URL at your database
 createdb emogram_dev && createdb emogram_test
 npm run build                       # browser app, and the server as target/emogram.jar
 npm run db:migrate
-npm run researcher:create -- <username> "<Display name>"   # prints a temporary password
 npm start                           # http://localhost:3000
 ```
 
-Researchers are created with that script and choose their own password the first time they
-sign in. Interviewees can only join through a Project's invite link.
+Open http://localhost:3000 and choose **Create a Researcher account**. Interviewees can only
+join through a Project's invite link.
+
+Anyone who can reach the app can create a Researcher account; each one sees only their own
+Projects. To close sign-up, set `RESEARCHER_SIGNUP=off` and create Researchers from the
+command line instead. They get a temporary password and choose their own when they first sign in:
+
+```sh
+npm run researcher:create -- <username> "<Display name>"
+```
 
 **While developing**, run `npm run dev` (shadow-cljs rebuilds the browser app as you save and
 reloads it in the page) and `npm run serve:dev` in a second terminal: the server, with an nREPL
@@ -119,19 +130,42 @@ The server is Clojure (`deps.edn`); the browser app is ClojureScript, compiled b
 | --- | --- |
 | Researcher | `/r` Projects · `/r/p/:id` invite link, Interviewees, Primer · `/r/p/:id/overlay` · `/r/p/:id/gram/:gramId` |
 | Interviewee | `/invite/:token` join · `/g/:projectId` their Gram (laptop or desktop only) |
-| Everyone | `/sign-in` · `/account/password` |
+| Everyone | `/` front page · `/sign-in` · `/sign-up` new Researcher · `/account/password` |
 
 ## Running with Docker
 
 The `Dockerfile` builds one image that runs anywhere Docker does. On start it brings the
 database up to date, then serves the app on port 3000.
 
+**On a Mac without Docker Desktop**, use [Colima](https://github.com/abiosoft/colima) to run
+containers. Homebrew's `docker` package is only the command, not the engine that runs containers:
+
+```bash
+brew install colima docker docker-compose docker-buildx
+colima start                                      # starts the engine (once per boot)
+docker context use colima
+```
+
+Then point Docker at Homebrew's plugins, so `docker compose` and buildx work, by adding this
+to `~/.docker/config.json`:
+
+```json
+"cliPluginsExtraDirs": ["/opt/homebrew/lib/docker/cli-plugins"]
+```
+
+If you've uninstalled Docker Desktop, also remove `"credsStore": "desktop"` from that file.
+Otherwise pulling images fails with `docker-credential-desktop: executable file not found`.
+Check with `docker compose version` and `docker buildx version`. Colima shares only your home
+folder with containers, so keep the project, and `BACKUP_PATH`, inside it.
+
 **On one machine, with its own database** (`compose.yaml`):
 
 ```bash
 docker compose up --build -d                      # then open http://localhost:8080
-docker compose exec app java -jar emogram.jar create-researcher <username> "<Display name>"
 ```
+
+Create your Researcher account on the front page. With `RESEARCHER_SIGNUP=off`, use
+`docker compose exec app java -jar emogram.jar create-researcher <username> "<Display name>"`.
 
 The database lives in the `db-data` volume, so it survives restarts and rebuilds.
 `docker compose down -v` deletes it. To let others on your network join, set `APP_URL`
@@ -181,6 +215,6 @@ from that folder, and start `java -jar emogram.jar`.
 ## Not done yet
 
 - No lawyer has checked the consent wording (`src/emogram/gram/copy.cljs`) or how long Grams are kept.
-- No rate limit on sign-in attempts, and no password reset by email (Researchers reset Interviewees' passwords).
+- No rate limit on sign-in or sign-up attempts, and no password reset by email (Researchers reset Interviewees' passwords).
 - No way to close or delete a Project from the app.
 - Exports use a system font and a light palette; PDFs are an image on an A4 page; very long notes are cut off with "…".

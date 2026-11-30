@@ -35,3 +35,9 @@
   over plain http, e.g. the Docker image on a laptop."
   []
   (if-let [v (get-env "COOKIE_SECURE")] (not= v "false") (production?)))
+
+(defn researcher-signup?
+  "Whether anyone can create a Researcher account on the sign-up page. On unless
+  RESEARCHER_SIGNUP=off; with it off, Researchers are created with `create-researcher`."
+  []
+  (not (#{"off" "false" "closed" "no" "0"} (some-> (get-env "RESEARCHER_SIGNUP") str/lower-case))))

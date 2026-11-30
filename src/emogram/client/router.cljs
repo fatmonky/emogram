@@ -7,6 +7,7 @@
 (def routes
   [["/" :home]
    ["/sign-in" :sign-in]
+   ["/sign-up" :sign-up]
    ["/account/password" :password]
    ["/invite/:token" :invite]
    ["/g" :g-home]

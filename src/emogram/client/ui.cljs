@@ -24,6 +24,9 @@
      (when user
        [:div.who
         [:span (:display-name user) " " [:span.small "(" (if (= "researcher" (:role user)) "Researcher" "Interviewee") ")"]]
+        (when (and (= "researcher" (:role user)) (not (:must-change-password user)))
+          [link {:href "/r" :class "btn quiet small"
+                 :aria-current (when (= :r-home (:page @router/route)) "page")} "Your Projects"])
         [link {:href "/account/password" :class "btn quiet small"} "Password"]
         [:button.btn.small {:disabled pending
                             :on-click (fn []

@@ -47,7 +47,9 @@
      (T (+ (:l g) 8) (+ y0 21) 14 (:muted pal) (one (if (str/blank? start-label) "Start" start-label) 14 420))
      (T (- (:r g) 10) (+ y0 21) 14 (:muted pal) "Now" "text-anchor=\"end\""))))
 
-(defn- overlay-body [{:keys [legend curves regions grid]} one]
+(declare region-mark)
+
+(defn- overlay-body [{:keys [legend curves regions grid numbered]} one]
   (let [col-w (/ (- W (* 2 M)) 3)
         ly (+ M 84)
         g (panel-geom (+ ly (* (js/Math.ceil (/ (count legend) 3)) 26) 2) (- H 46))
@@ -69,7 +71,118 @@
                   (str (when-let [c (make-curve pins)]
                          (str "<path d=\"" (curve-path c g 220) "\" fill=\"none\" stroke=\"" color "\" stroke-width=\"3\" stroke-linecap=\"round\"/>"))
                        (apply str (for [p pins]
-                                    (str "<circle cx=\"" (geo/x g (:u p)) "\" cy=\"" (geo/y g (:v p)) "\" r=\"4.5\" fill=\"" color "\"/>")))))))))
+                                    (str "<circle cx=\"" (geo/x g (:u p)) "\" cy=\"" (geo/y g (:v p)) "\" r=\"4.5\" fill=\"" color "\"/>"))))))
+     (when numbered
+       (apply str (map-indexed (fn [i reg] (region-mark reg (inc i) g cw ch)) regions))))))
+
+;; ---------- The Stickies in each highlight ----------
+
+(def ^:private note-x (+ M 300))
+(def ^:private note-w (- W M note-x))
+(def ^:private note-size 15)
+(def ^:private note-lh 20)
+(def ^:private note-max-lines 16)
+
+(defn- badge [cx cy n]
+  (str "<circle cx=\"" (fx cx) "\" cy=\"" (fx cy) "\" r=\"13\" fill=\"" (:fg pal) "\" stroke=\"#ffffff\" stroke-width=\"2\"/>"
+       "<text x=\"" (fx cx) "\" y=\"" (fx (+ cy 5)) "\" font-family=\"" export-font "\" font-size=\"14\" font-weight=\"700\" fill=\"#ffffff\" text-anchor=\"middle\">" n "</text>"))
+
+(defn- region-mark
+  "An area's outline, and its number at its top-left corner, matching the list of Stickies."
+  [{:keys [cells]} n g cw ch]
+  (let [has? (set cells)
+        cx #(+ (:l g) (* % cw))
+        cy #(+ (:t g) (* % ch))
+        edges (apply str
+                     (for [[j r] cells
+                           :let [px (fx (cx j)) py (fx (cy r)) px2 (fx (cx (inc j))) py2 (fx (cy (inc r)))]]
+                       (str (when-not (has? [j (dec r)]) (str "M" px " " py "H" px2))
+                            (when-not (has? [j (inc r)]) (str "M" px " " py2 "H" px2))
+                            (when-not (has? [(dec j) r]) (str "M" px " " py "V" py2))
+                            (when-not (has? [(inc j) r]) (str "M" px2 " " py "V" py2)))))
+        top (apply min (map second cells))
+        left (apply min (for [[j r] cells :when (= r top)] j))]
+    (str "<path d=\"" edges "\" fill=\"none\" stroke=\"" (:fg pal) "\" stroke-width=\"1.6\"/>"
+         (badge (geo/clamp (cx left) (+ (:l g) 14) (- (:r g) 14)) (geo/clamp (cy top) (+ (:top g) 14) (- (:bottom g) 14)) n))))
+
+(defn- header-row
+  "A highlight's number and summary, starting a block in the list."
+  [{:keys [n title detail]} one continued]
+  {:h 50 :header true
+   :draw (fn [y]
+           (str (badge (+ M 13) (+ y 26) n)
+                "<text x=\"" (+ M 36) "\" y=\"" (+ y 32) "\" font-family=\"" export-font "\" font-size=\"18\" fill=\"" (:fg pal) "\">"
+                "<tspan font-weight=\"700\">" (esc (one (str title (when continued " (continued)")) 18 560 700)) "</tspan>"
+                "<tspan font-size=\"14\" fill=\"" (:muted pal) "\" dx=\"10\">" (esc (one detail 14 (- W M M 620))) "</tspan></text>"))})
+
+(defn- person-row
+  "One person in a highlight: their colour and name, then each of their Stickies there, in full."
+  [{:keys [label color notes]} measure one]
+  (let [boxes (reduce (fn [acc {:keys [text] :as note}]
+                        (let [lines (clip (wrap text note-size (- note-w 20) measure 500) note-max-lines note-size (- note-w 20) measure 500)
+                              h (+ 14 (* (count lines) note-lh))
+                              y (if-let [prev (peek acc)] (+ (:y prev) (:h prev) 8) 8)]
+                          (conj acc {:note note :lines lines :h h :y y})))
+                      [] notes)
+        h (+ 16 (if-let [b (peek boxes)] (+ (:y b) (:h b)) 28))]
+    {:h h
+     :draw (fn [y]
+             (str "<line x1=\"" (+ M 36) "\" y1=\"" y "\" x2=\"" (- W M) "\" y2=\"" y "\" stroke=\"" (:grid pal) "\"/>"
+                  "<circle cx=\"" (+ M 44) "\" cy=\"" (+ y 25) "\" r=\"7\" fill=\"" color "\"/>"
+                  (T (+ M 60) (+ y 30) 15 (:fg pal) (one label 15 (- note-x M 80) 600) "font-weight=\"600\"")
+                  (if (empty? boxes)
+                    (T note-x (+ y 30) 14 (:muted pal) "No Sticky here: only their curve passes through." "font-style=\"italic\"")
+                    (apply str
+                           (for [{:keys [note lines] bh :h by :y} boxes
+                                 :let [{:keys [paper edge ink]} (colors/palette (:color note))
+                                       top (+ y by)]]
+                             (str "<rect x=\"" (+ note-x 2) "\" y=\"" (+ top 3) "\" width=\"" note-w "\" height=\"" bh "\" fill=\"" edge "\"/>"
+                                  "<rect x=\"" note-x "\" y=\"" top "\" width=\"" note-w "\" height=\"" bh "\" fill=\"" paper "\" stroke=\"" edge "\"/>"
+                                  "<text font-family=\"" export-font "\" font-size=\"" note-size "\" font-weight=\"500\" fill=\"" ink "\">"
+                                  (tspans lines (+ note-x 10) (+ top 7 (* note-size 0.92)) note-lh) "</text>"))))))}))
+
+(defn- curve-only-row
+  "One line naming everyone whose curve passes through the area without a Sticky near it."
+  [people any-notes measure]
+  (let [intro (if any-notes "Curve only, no Sticky here:" "No Stickies near this area. Curves passing through:")
+        x0 (+ M 36 (measure intro 14 400) 12)
+        [items _] (reduce (fn [[out x] {:keys [label color]}]
+                            (let [w (+ 18 (measure label 14 600) 16)]
+                              [(conj out {:x x :label label :color color}) (+ x w)]))
+                          [[] x0] people)]
+    {:h 40
+     :draw (fn [y]
+             (str "<line x1=\"" (+ M 36) "\" y1=\"" y "\" x2=\"" (- W M) "\" y2=\"" y "\" stroke=\"" (:grid pal) "\"/>"
+                  (T (+ M 36) (+ y 25) 14 (:muted pal) intro "font-style=\"italic\"")
+                  (apply str (for [{:keys [x label color]} items :when (< x (- W M 60))]
+                               (str "<circle cx=\"" (+ x 6) "\" cy=\"" (+ y 20) "\" r=\"6\" fill=\"" color "\"/>"
+                                    (T (+ x 16) (+ y 25) 14 (:fg pal) label "font-weight=\"600\""))))))}))
+
+(defn- note-rows
+  "Rows for the list: each highlight's header, a row per person with Stickies there, then one
+  line for everyone whose curve only passes through."
+  [highlights measure one]
+  (vec (mapcat (fn [{:keys [people] :as hl}]
+                 (let [{with-notes true without false} (group-by #(boolean (seq (:notes %))) people)]
+                   (map #(assoc % :hl hl)
+                        (concat [(header-row hl one false)]
+                                (map #(person-row % measure one) with-notes)
+                                (when (seq without) [(curve-only-row without (seq with-notes) measure)])
+                                (when (empty? people)
+                                  [(curve-only-row [{:label "everyone here is switched off" :color (:line pal)}] false measure)])))))
+               highlights)))
+
+(def ^:private list-intro
+  "Each number matches an outlined area on the chart. Stickies their Interviewees hid aren't listed.")
+
+(defn- draw-rows [rows y0]
+  (first (reduce (fn [[out y] {:keys [h draw header]}]
+                   (let [y (if (and header (not= y y0)) (+ y 14) y)]
+                     [(str out (draw y)) (+ y h)]))
+                 ["" y0] rows)))
+
+(defn- rows-height [rows]
+  (reduce + (map-indexed (fn [i {:keys [h header]}] (+ h (if (and header (pos? i)) 14 0))) rows)))
 
 (defn- gram-body [{:keys [primer start-label stickies curve-on pins-only color sticky-colors]} measure one]
   (let [pw (- W (* 2 M) 32)
@@ -113,22 +226,90 @@
      (apply str (for [{:keys [r]} boxes]
                   (str "<circle cx=\"" (:px r) "\" cy=\"" (:py r) "\" r=\"7\" fill=\"" color "\" stroke=\"#ffffff\" stroke-width=\"3\"/>"))))))
 
+(defn- one-line-fn
+  "(one text size max-w weight): the text on one line, cut with … if it's too wide."
+  [measure]
+  (fn [text size max-w & [weight]]
+    (let [weight (or weight 400)]
+      (or (first (clip (wrap text size max-w measure weight) 1 size max-w measure weight)) ""))))
+
+(defn- frame
+  "A whole SVG image: background, title, subtitle, `body`, and the footer."
+  [{:keys [title subtitle anon exported-on]} h body one & [footer-note]]
+  (str "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" W "\" height=\"" h "\" viewBox=\"0 0 " W " " h "\">"
+       "<rect width=\"" W "\" height=\"" h "\" fill=\"" (:bg pal) "\"/>"
+       (T M (+ M 26) 30 (:fg pal) (one title 30 (- W (* 2 M)) 700) "font-weight=\"700\"")
+       (T M (+ M 52) 15 (:muted pal) (one subtitle 15 (- W (* 2 M))))
+       body
+       (T M (- h 20) 13 (:muted pal) (str "Emogram · exported " exported-on footer-note))
+       (when anon (T (- W M) (- h 20) 13 (:muted pal) "Names removed" "text-anchor=\"end\""))
+       "</svg>"))
+
+(defn- with-notes? [{:keys [kind with-notes highlights]}]
+  (and (= kind :overlay) with-notes (seq highlights)))
+
 (defn build-export-svg
   "input is a Gram {:kind :gram :title :subtitle :anon :exported-on :primer :start-label
   :stickies :curve-on :pins-only :color :sticky-colors} or the Overlay {:kind :overlay
-  :title :subtitle :anon :exported-on :legend :curves :regions :grid}."
-  [{:keys [kind title subtitle anon exported-on] :as input} measure]
-  (let [one (fn [text size max-w & [weight]]
-              (let [weight (or weight 400)]
-                (or (first (clip (wrap text size max-w measure weight) 1 size max-w measure weight)) "")))]
-    (str "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" W "\" height=\"" H "\" viewBox=\"0 0 " W " " H "\">"
-         "<rect width=\"" W "\" height=\"" H "\" fill=\"" (:bg pal) "\"/>"
-         (T M (+ M 26) 30 (:fg pal) (one title 30 (- W (* 2 M)) 700) "font-weight=\"700\"")
-         (T M (+ M 52) 15 (:muted pal) (one subtitle 15 (- W (* 2 M))))
-         (if (= kind :overlay) (overlay-body input one) (gram-body input measure one))
-         (T M (- H 20) 13 (:muted pal) (str "Emogram · exported " exported-on))
-         (when anon (T (- W M) (- H 20) 13 (:muted pal) "Names removed" "text-anchor=\"end\""))
-         "</svg>")))
+  :title :subtitle :anon :exported-on :legend :curves :regions :grid}. An Overlay with
+  :with-notes and :highlights [{:n :title :detail :people [{:label :color :notes [{:text :color}]}]}]
+  numbers each area and lists its Stickies below the chart, unless :notes-below is false."
+  ([input measure] (build-export-svg input measure {}))
+  ([{:keys [kind highlights] :as input} measure {:keys [notes-below] :or {notes-below true}}]
+   (let [one (one-line-fn measure)
+         notes (with-notes? input)
+         chart (if (= kind :overlay)
+                 (overlay-body (assoc input :numbered notes) one)
+                 (gram-body input measure one))]
+     (if (and notes notes-below)
+       (let [rows (note-rows highlights measure one)
+             top (+ H 8)
+             h (+ top 76 (rows-height rows) 56)]
+         (frame input h
+                (str chart
+                     "<line x1=\"" M "\" y1=\"" (- H 30) "\" x2=\"" (- W M) "\" y2=\"" (- H 30) "\" stroke=\"" (:line pal) "\"/>"
+                     (T M (+ top 28) 22 (:fg pal) "Stickies in each highlight" "font-weight=\"700\"")
+                     (T M (+ top 54) 14 (:muted pal) list-intro)
+                     (draw-rows rows (+ top 76)))
+                one))
+       (frame input H chart one)))))
+
+(def page-size
+  "Each PDF page after the chart, in the export's units: A4 landscape at the chart's width."
+  {:W W :H (js/Math.round (/ W 1.4142))})
+
+(defn build-export-pages
+  "The PDF's pages as SVGs: the chart first, then (for an Overlay with :with-notes) the
+  Stickies in each highlight, as many pages as they need. A highlight split across pages
+  repeats its header."
+  [input measure]
+  (let [one (one-line-fn measure)
+        chart (build-export-svg input measure {:notes-below false})]
+    (if-not (with-notes? input)
+      [chart]
+      (let [ph (:H page-size)
+            top (+ M 76)
+            avail (- ph top 50)
+            rows (note-rows (:highlights input) measure one)
+            ;; Pack rows into pages; never leave a header alone at the bottom of a page.
+            pages (loop [[row & more :as rows] rows pages [] cur [] used 0]
+                    (if-not row
+                      (cond-> pages (seq cur) (conj cur))
+                      (let [need (+ (:h row) (if (and (:header row) (seq cur)) 14 0)
+                                    (if (:header row) (:h (first more) 0) 0))]
+                        ;; A page holding only a header takes the next row whatever its height.
+                        (if (and (some (complement :header) cur) (> (+ used need) avail))
+                          (let [carry (when-not (:header row) [(assoc (header-row (:hl row) one true) :hl (:hl row))])]
+                            (recur rows (conj pages cur) (vec carry) (rows-height carry)))
+                          (let [cur (conj cur row)]
+                            (recur more pages cur (rows-height cur)))))))
+            n (inc (count pages))]
+        (into [chart]
+              (map-indexed
+               (fn [i rows]
+                 (frame (assoc input :subtitle (str "Stickies in each highlight · " list-intro)) ph
+                        (draw-rows rows top) one (str " · page " (+ i 2) " of " n)))
+               pages))))))
 
 (defn- pad2 [n] (if (< n 10) (str "0" n) (str n)))
 

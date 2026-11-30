@@ -12,7 +12,7 @@
 (let [input (json/parse-string (slurp *in*) true)
       file (or (get-in input [:tool_input :file_path]) (get-in input [:tool_response :filePath]))
       root (or (System/getenv "CLAUDE_PROJECT_DIR") ".")
-      run (fn [& args] (apply shell {:dir root :out :string :err :string :continue true} args))]
+      run (fn [& args] (apply shell {:dir root :in "" :out :string :err :string :continue true} args))]
   (when (and file (re-find #"\.(clj|cljs|cljc|edn|bb)$" file) (.isFile (java.io.File. file)))
     (let [problems (transient [])
           lint (run "node_modules/.bin/clj-kondo" "--lint" file)]

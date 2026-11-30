@@ -1,7 +1,7 @@
 (ns emogram.export-test
   (:require [cljs.test :refer [deftest is testing]]
             [clojure.string :as str]
-            [emogram.export.svg :refer [build-export-svg export-file-name]]
+            [emogram.export.svg :refer [build-export-pages build-export-svg export-file-name]]
             [emogram.export.text :refer [fit-text wrap]]))
 
 ;; Every character is 0.6 x the font size wide.
@@ -74,6 +74,63 @@
                                 measure)]
       (is (str/includes? svg "Interviewee 1"))
       (is (str/includes? svg "fill-opacity=\"0.38\"")))))
+
+(defn- overlay-input [& {:as over}]
+  (merge {:kind :overlay :title "Overlay" :subtitle "x" :anon false :exported-on "today"
+          :legend [{:label "Aisha" :color "#111111" :start "Jan"}]
+          :curves [{:color "#111111" :pins [{:u 0 :v 0} {:u 1 :v 1}]}]
+          :regions [{:cells [[1 2] [2 2]] :ids #{"a" "b"} :band 1 :u0 0 :u1 0.1 :v-lo 0.5 :v-hi 0.7}
+                    {:cells [[30 20]] :ids #{"a" "b"} :band -1 :u0 0.6 :u1 0.7 :v-lo -0.8 :v-hi -0.6}]
+          :grid {:cols 48 :rows 24}
+          :with-notes true
+          :highlights [{:n 1 :title "A high point: 2 of 2 people" :detail "About 0–10%"
+                        :people [{:label "Aisha" :color "#111111" :notes [{:text "Accepted the offer"}]}
+                                 {:label "Ben" :color "#222222" :notes []}]}
+                       {:n 2 :title "A low point: 2 of 2 people" :detail "About 60–70%"
+                        :people [{:label "Aisha" :color "#111111" :notes [{:text "No laptop for a week" :color "blue"}]}
+                                 {:label "Ben" :color "#222222" :notes [{:text "Waiting for access"}]}]}]}
+         over))
+
+(defn- height [svg] (parse-long (second (re-find #"height=\"(\d+)\"" svg))))
+
+(deftest highlight-notes-test
+  (testing "numbers each highlighted area and lists its Stickies below the chart"
+    (let [svg (build-export-svg (overlay-input) measure)]
+      (is (> (height svg) 900) "taller than the chart alone")
+      (is (str/includes? svg "Stickies in each highlight"))
+      (is (= 2 (count-of #"stroke-width=\"1.6\"" svg)) "an outline per area")
+      (is (= 4 (count-of #"font-weight=\"700\" fill=\"#ffffff\" text-anchor=\"middle\">[12]<" svg))
+          "each number on the chart and again in the list")
+      (doseq [text ["Accepted the offer" "No laptop for a week" "Waiting for access" "A low point: 2 of 2 people"]]
+        (is (str/includes? svg text)))
+      (is (str/includes? svg "Curve only, no Sticky here:") "Ben has no Sticky near area 1")
+      (is (str/includes? svg "fill=\"#c7e3ff\"") "Sticky colours carry over")))
+
+  (testing "without the option, the Overlay export is the chart alone"
+    (let [svg (build-export-svg (overlay-input :with-notes false) measure)]
+      (is (= 900 (height svg)))
+      (is (not (str/includes? svg "Accepted the offer")))
+      (is (zero? (count-of #"stroke-width=\"1.6\"" svg)))))
+
+  (testing "a PDF puts the chart on the first page and the list on the pages after"
+    (let [[chart & notes] (build-export-pages (overlay-input) measure)]
+      (is (= 900 (height chart)))
+      (is (str/includes? chart "stroke-width=\"1.6\"") "the chart keeps its numbered outlines")
+      (is (not (str/includes? chart "Accepted the offer")))
+      (is (= 1 (count notes)))
+      (is (str/includes? (first notes) "page 2 of 2"))))
+
+  (testing "a long list runs over several pages, repeating a split highlight's header"
+    (let [many (vec (for [i (range 30)] {:label (str "Person " i) :color "#111111" :notes [{:text (str "Note " i)}]}))
+          pages (build-export-pages (overlay-input :highlights [{:n 1 :title "A high point" :detail "x" :people many}]) measure)
+          all (str/join pages)]
+      (is (> (count pages) 2))
+      (is (str/includes? all "A high point (continued)"))
+      (doseq [i (range 30)] (is (str/includes? all (str "Note " i)) "nothing is lost between pages"))))
+
+  (testing "a Gram export is unchanged by the option"
+    (is (= (build-export-svg (gram) measure) (build-export-svg (assoc (gram) :with-notes true) measure)))
+    (is (= 1 (count (build-export-pages (gram) measure))))))
 
 (deftest export-file-name-test
   (testing "names the file after what was exported"
