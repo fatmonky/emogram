@@ -1,0 +1,85 @@
+#!/usr/bin/env bb
+;; Evaluates Clojure in the running development server, or ClojureScript in the browser app,
+;; over nREPL. For people and for Claude: a one-shot REPL from the command line.
+;;
+;;   scripts/eval '(+ 1 2)'                              in the server (npm run serve:dev)
+;;   scripts/eval -n emogram.server.api '(me {})'        in a namespace
+;;   scripts/eval --cljs '(js/alert "hi")'               in the browser app (npm run dev, page open)
+;;   scripts/eval --cljs -n emogram.gram.curve '(make-curve [])'
+;;   echo '(+ 1 2)' | scripts/eval -                     code from stdin
+;;
+;; Prints output, then each value. Exits 1 if evaluation threw, 2 if no REPL is running.
+(require '[bencode.core :as b]
+         '[clojure.string :as str])
+(import '(java.net Socket SocketTimeoutException)
+        '(java.io PushbackInputStream))
+
+(defn- usage []
+  (binding [*out* *err*]
+    (println "Usage: scripts/eval [--cljs] [-n namespace] [--build app] <code | ->"))
+  (System/exit 2))
+
+(defn- parse-args [args]
+  (loop [[a & more :as args] args opts {:build "app"}]
+    (cond
+      (empty? args) opts
+      (= a "--cljs") (recur more (assoc opts :cljs true))
+      (= a "-n") (recur (rest more) (assoc opts :ns (first more)))
+      (= a "--build") (recur (rest more) (assoc opts :build (first more)))
+      (= a "-") (recur more (assoc opts :code (slurp *in*)))
+      (str/starts-with? a "-") (usage)
+      :else (recur more (assoc opts :code a)))))
+
+(defn- port-for [{:keys [cljs]}]
+  (let [f (if cljs ".shadow-cljs/nrepl.port" ".nrepl-port")
+        file (java.io.File. f)]
+    (if (.isFile file)
+      (parse-long (str/trim (slurp file)))
+      (binding [*out* *err*]
+        (println (if cljs
+                   "No shadow-cljs REPL: start `npm run dev` (and open the app in a browser)."
+                   "No server REPL: start `npm run serve:dev`."))
+        (System/exit 2)))))
+
+(defn- ->str [x] (if (bytes? x) (String. ^bytes x "UTF-8") x))
+
+(defn- read-msg [in]
+  (into {} (for [[k v] (b/read-bencode in)]
+             [(keyword k) (if (sequential? v) (mapv ->str v) (->str v))])))
+
+(defn- cljs-wrapper
+  "Clojure that evaluates the ClojureScript in the build's connected browser and prints the result."
+  [{:keys [build ns code]}]
+  (pr-str
+   `(let [r# (shadow.cljs.devtools.api/cljs-eval ~(keyword build) ~code ~(cond-> {} ns (assoc :ns (list 'quote (symbol ns)))))
+          ;; shadow-cljs reports a thrown error as this result, with the error on :err.
+          failed# (or (:ex r#) (some #{":repl/exception!"} (:results r#)))]
+      (when-let [o# (not-empty (:out r#))] (print o#))
+      (when-let [e# (not-empty (:err r#))] (binding [*out* *err*] (print e#)))
+      (doseq [v# (:results r#) :when (not= v# ":repl/exception!")] (println v#))
+      (when failed# (throw (ex-info "The ClojureScript threw an error (above)." {})))
+      :cljs-eval-done)))
+
+(let [{:keys [code cljs] :as opts} (parse-args *command-line-args*)
+      _ (when (str/blank? code) (usage))
+      sock (doto (Socket. "127.0.0.1" (int (port-for opts))) (.setSoTimeout 300000))
+      out (.getOutputStream sock)
+      in (PushbackInputStream. (.getInputStream sock))
+      msg (cond-> {"op" "eval" "id" "1" "code" (if cljs (cljs-wrapper opts) code)}
+            (and (:ns opts) (not cljs)) (assoc "ns" (:ns opts)))
+      failed (atom false)]
+  (b/write-bencode out msg)
+  (.flush out)
+  (try
+    (loop []
+      (let [{:keys [out err value ex status]} (read-msg in)]
+        (when out (print out) (flush))
+        (when err (binding [*out* *err*] (print err) (flush)))
+        (when (and value (not= value ":cljs-eval-done")) (println value))
+        (when ex (reset! failed true))
+        (when-not (some #{"done"} status) (recur))))
+    (catch SocketTimeoutException _
+      (binding [*out* *err*] (println "Timed out waiting for the REPL."))
+      (reset! failed true)))
+  (.close sock)
+  (System/exit (if @failed 1 0)))

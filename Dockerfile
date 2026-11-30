@@ -1,36 +1,47 @@
 # Emogram: one image that runs anywhere Docker does (a laptop, a VM, or a container host).
 # Needs a Postgres database, given as DATABASE_URL. See README "Running with Docker".
 
-# ---- 1. Install dependencies (Linux builds of the native argon2 package) ----
-FROM node:24-slim AS deps
+# ---- 1. The browser app: ClojureScript, compiled by shadow-cljs (Node plus Java) ----
+FROM node:24-slim AS app
 WORKDIR /app
+# shadow-cljs 3 needs Java 21 or later: take Java 25 from the official Temurin image.
+COPY --from=eclipse-temurin:25-jre /opt/java/openjdk /opt/java/openjdk
+ENV JAVA_HOME=/opt/java/openjdk \
+    PATH=/opt/java/openjdk/bin:$PATH
 COPY package.json package-lock.json ./
 RUN npm ci --no-audit --no-fund
+COPY shadow-cljs.edn ./
+COPY scripts ./scripts
+COPY src ./src
+COPY test ./test
+COPY public ./public
+RUN node scripts/copy-fonts.js \
+ && npx shadow-cljs release app \
+ && rm -rf public/js/cljs-runtime
 
-# ---- 2. Build the app and the two admin scripts ----
-FROM node:24-slim AS build
+# ---- 2. The server: Clojure, built into one jar ----
+FROM clojure:temurin-25-tools-deps AS server
 WORKDIR /app
-ENV NEXT_TELEMETRY_DISABLED=1
-COPY --from=deps /app/node_modules ./node_modules
-COPY . .
-RUN npm run build && npm run build:scripts
+COPY deps.edn build.clj ./
+RUN clojure -P && clojure -P -T:build
+COPY resources ./resources
+COPY src ./src
+RUN clojure -T:build uber
 
-# ---- 3. The small image that runs ----
-FROM node:24-slim AS run
+# ---- 3. The small image that runs: a Java runtime, the jar, and the app's files ----
+FROM eclipse-temurin:25-jre AS run
 WORKDIR /app
-ENV NODE_ENV=production \
-    NEXT_TELEMETRY_DISABLED=1 \
-    HOSTNAME=0.0.0.0 \
-    PORT=3000
-# The standalone server carries only the node_modules it needs (argon2 included).
-COPY --from=build --chown=node:node /app/.next/standalone ./
-COPY --from=build --chown=node:node /app/.next/static ./.next/static
-COPY --from=build --chown=node:node /app/public ./public
-COPY --from=build --chown=node:node /app/drizzle ./drizzle
-COPY --from=build --chown=node:node /app/dist-scripts ./scripts
-COPY --chown=node:node docker/entrypoint.sh ./entrypoint.sh
-USER node
+RUN useradd --system --uid 10001 --home-dir /app emogram
+ENV APP_ENV=production \
+    PORT=3000 \
+    JAVA_OPTS="-XX:MaxRAMPercentage=75"
+COPY --from=server --chown=emogram:emogram /app/target/emogram.jar ./emogram.jar
+COPY --from=app --chown=emogram:emogram /app/public ./public
+COPY --chown=emogram:emogram drizzle ./drizzle
+COPY --chown=emogram:emogram docker/entrypoint.sh ./
+USER emogram
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
-  CMD node -e "fetch('http://127.0.0.1:'+process.env.PORT+'/sign-in').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+# No curl in this image: ask over bash's /dev/tcp for the sign-in page.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
+  CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/$PORT && printf "GET /sign-in HTTP/1.0\r\nHost: localhost\r\n\r\n" >&3 && head -n 1 <&3 | grep -q " 200 "'
 ENTRYPOINT ["sh", "./entrypoint.sh"]

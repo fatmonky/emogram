@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bb \"$CLAUDE_PROJECT_DIR/.claude/hooks/after-edit.bb\"",
+            "timeout": 60,
+            "statusMessage": "Checking Clojure"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bb \"$CLAUDE_PROJECT_DIR/.claude/hooks/before-stop.bb\"",
+            "timeout": 300,
+            "statusMessage": "Running lint and unit tests"
+          }
+        ]
+      }
+    ]
+  }
+}

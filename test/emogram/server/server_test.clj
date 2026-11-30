@@ -1,0 +1,92 @@
+(ns emogram.server.server-test
+  "The server's pure parts: passwords, JSON, cookies, routing, settings and migrations.
+  The API against a real database is covered by the end-to-end tests."
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [emogram.gram.doc :as doc]
+            [emogram.server.auth :as auth]
+            [emogram.server.db :as db]
+            [emogram.server.env :as env]
+            [emogram.server.http :as http]
+            [emogram.server.json :as json]
+            [emogram.server.main :as main]
+            [emogram.server.migrate :as migrate]
+            [emogram.server.password :as password])
+  (:import (java.sql Timestamp)
+           (java.time Instant)
+           (java.util UUID)))
+
+(deftest passwords
+  (testing "a hash made by the first version of Emogram (@node-rs/argon2) still verifies"
+    (let [from-node "$argon2id$v=19$m=19456,t=2,p=1$KM9ZX0TAH9BeKzIBsm+DxQ$ao2YI5FdMOVt+F7k6DOJiSs4AKhdub6WLlyxW4QQ8Gg"]
+      (is (password/verify from-node "correct horse battery"))
+      (is (not (password/verify from-node "correct horse battery!")))))
+  (testing "new hashes use the same settings, and verify"
+    (let [h (password/hash-password "e2e-temporary-pass")]
+      (is (str/starts-with? h "$argon2id$v=19$m=19456,t=2,p=1$"))
+      (is (password/verify h "e2e-temporary-pass"))
+      (is (not (password/verify h "e2e-temporary-pas")))
+      (is (not= h (password/hash-password "e2e-temporary-pass")) "a fresh salt each time")))
+  (testing "an unreadable hash is a wrong password, not an error"
+    (is (false? (password/verify "" "x")))
+    (is (false? (password/verify nil "x")))
+    (is (false? (password/verify "$argon2id$v=19$m=19456,t=2,p=1$!!$!!" "x")))))
+
+(deftest accounts
+  (is (= "alex.tan" (auth/normalise-username "  Alex.Tan ")))
+  (is (nil? (auth/normalise-username "ab")))
+  (is (nil? (auth/normalise-username "no spaces")))
+  (is (re-matches #"[a-z]+-[a-z]+-[a-z]+-[1-9]\d" (auth/temporary-password)))
+  (is (= "/r" (auth/home-for {:role "researcher"})))
+  (is (= "/g" (auth/home-for {:role "interviewee"}))))
+
+(deftest json-on-the-wire
+  (testing "kebab-case keywords become camelCase; string keys stay as they are"
+    (is (= "{\"mustChangePassword\":true,\"stickyColors\":[[\"a-1\",\"blue\"]]}"
+           (json/write {:must-change-password true :sticky-colors [["a-1" "blue"]]})))
+    (is (= "{\"a-1\":\"blue\"}" (json/write {"a-1" "blue"}))))
+  (testing "camelCase comes back as kebab-case keywords"
+    (is (= {:start-label "x" :curve-on true :stickies [{:id "s1" :u 0.5}]}
+           (json/read "{\"startLabel\":\"x\",\"curveOn\":true,\"stickies\":[{\"id\":\"s1\",\"u\":0.5}]}"))))
+  (testing "times are written the way JavaScript writes dates"
+    (let [t (Instant/parse "2026-11-30T01:02:03.456789Z")]
+      (is (= "\"2026-11-30T01:02:03.456Z\"" (json/write t)))
+      (is (= "\"2026-11-30T01:02:03.456Z\"" (json/write (Timestamp/from t))))))
+  (testing "uuids are strings"
+    (is (= "\"00000000-0000-0000-0000-000000000001\"" (json/write (UUID/fromString "00000000-0000-0000-0000-000000000001")))))
+  (testing "an autosave read from JSON passes the same checks as in the browser"
+    (let [body (json/read "{\"startLabel\":\"\",\"curveOn\":false,\"pinsOnly\":false,\"stickies\":[{\"id\":\"s1\",\"u\":0.25,\"v\":-0.5,\"text\":\"Hi\",\"w\":170,\"h\":60,\"ox\":0,\"oy\":-40,\"hidden\":false,\"z\":3}]}")]
+      (is (= 1 (count (:stickies (doc/parse-doc body)))))
+      (is (nil? (doc/parse-doc (assoc-in body [:stickies 0 :u] 2)))))))
+
+(deftest cookies-and-urls
+  (is (= {"emogram_session" "abc-_123" "other" "x y"} (http/parse-cookies "emogram_session=abc-_123; other=x%20y")))
+  (is (= "a+b" (http/decode-component "a+b")))
+  (let [c (http/set-cookie "emogram_session" "tok" {:expires (Instant/parse "2026-12-30T10:00:00Z") :secure true})]
+    (is (= "emogram_session=tok; Path=/; HttpOnly; SameSite=Lax; Expires=Wed, 30 Dec 2026 10:00:00 GMT; Secure" c)))
+  (is (= "https://emogram.example" (http/origin {} "https://emogram.example/")))
+  (is (= "http://localhost:3000" (http/origin {:headers {"host" "localhost:3000"}} nil))))
+
+(deftest routing
+  (let [routes [[:get "/api/projects/:id" :project] [:put "/api/grams/:project-id" :autosave]]]
+    (is (= [:project {:id "abc"}] (main/match-route routes :get "/api/projects/abc")))
+    (is (= [:autosave {:project-id "a b"}] (main/match-route routes :put "/api/grams/a%20b")))
+    (is (nil? (main/match-route routes :post "/api/projects/abc")))
+    (is (nil? (main/match-route routes :get "/api/projects/abc/extra")))))
+
+(deftest settings
+  (is (= {"A" "1" "B" "two words" "C" "x=y"}
+         (env/parse-dotenv "# comment\nA=1\nB=\"two words\"\n\nC = x=y\n")))
+  (is (= {:url "jdbc:postgresql://localhost:5432/emogram_dev?stringtype=unspecified" :user "me" :password "p@ss"}
+         (db/jdbc-settings "postgres://me:p%40ss@localhost/emogram_dev")))
+  (is (= "jdbc:postgresql://db.example:6543/emogram?sslmode=require&stringtype=unspecified"
+         (:url (db/jdbc-settings "postgresql://u:p@db.example:6543/emogram?sslmode=require")))))
+
+(deftest migrations
+  (let [ms (migrate/migrations "drizzle")]
+    (testing "every migration in the journal, in order"
+      (is (= ["0000_init" "0001_sticky_colors"] (take 2 (map :tag ms))))
+      (is (apply < (map :when ms))))
+    (testing "the recorded hash is the SHA-256 of the file, as Drizzle recorded it"
+      (is (every? #(re-matches #"[0-9a-f]{64}" (:hash %)) ms))
+      (is (= 13 (count (:statements (first ms))))))))

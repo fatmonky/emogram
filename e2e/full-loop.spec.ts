@@ -8,6 +8,8 @@ async function signIn(page: Page, username: string, password: string) {
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
+  // Wait until signed in, so the next step doesn't cancel the sign-in request.
+  await page.waitForURL((url) => url.pathname !== "/sign-in");
 }
 
 test("Researcher sets up a Project, an Interviewee fills in a Gram, the Researcher sees the Overlay and exports", async ({ browser }) => {

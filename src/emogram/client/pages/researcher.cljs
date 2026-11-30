@@ -1,0 +1,148 @@
+(ns emogram.client.pages.researcher
+  "The Researcher's Projects, and one Project: its invite link, Interviewees, and Primer."
+  (:require ["react" :as react]
+            [emogram.client.api :as api]
+            [emogram.client.router :refer [link]]
+            [emogram.client.ui :as ui :refer [field]]
+            [emogram.gram.copy :as copy]
+            [emogram.gram.palette :refer [color-for]]
+            [promesa.core :as p]))
+
+(defn- project-form
+  "Creates a Project, or saves its name and Primer. `on-saved` gets the server's answer."
+  [{:keys [method path initial new? on-saved]}]
+  (let [[{:keys [error saved pending]} set-state] (react/useState {})]
+    [:form.stack {:on-submit (fn [^js e]
+                               (.preventDefault e)
+                               (set-state {:pending true})
+                               (let [values (ui/form-values (.-currentTarget e))]
+                                 (p/let [{:keys [ok body]} (api/send! method path values)]
+                                 (cond
+                                   (not ok) (set-state {:error (:error body)})
+                                   (:redirect body) (api/follow! body)
+                                   :else (do (set-state {:saved true}) (when on-saved (on-saved body)))))))}
+     [field {:label "Project name"}
+      [:input {:name "name" :required true :max-length 120 :default-value (:name initial) :placeholder "e.g. Starting at the agency"}]]
+     [field {:label "Primer" :hint "Every Interviewee in this Project sees this at the top of their Gram while they fill it in."}
+      [:textarea {:name "primer" :required true :max-length 1200 :default-value (or (:primer initial) copy/default-primer)}]]
+     (when new?
+       [:label.check [:input {:type "checkbox" :name "consent" :required true}] [:span copy/researcher-consent-confirmation]])
+     [ui/error-text error]
+     (when saved [:p.small {:role "status"} "Saved."])
+     [:div.row
+      [:button.btn.primary {:disabled pending} (cond pending "Saving…" new? "Create Project" :else "Save changes")]]]))
+
+(defn home-page []
+  (ui/use-title "Projects")
+  (let [{:keys [data loading] :as load} (api/use-load "/api/projects")
+        projects (:projects data)]
+    [ui/page {}
+     [ui/small-screen-note]
+     [:h1 "Your Projects"]
+     (cond
+       loading [ui/loading]
+       (:error load) [ui/load-error load]
+       (seq projects)
+       [:div.card
+        [:div.tablewrap
+         [:table
+          [:thead [:tr [:th "Project"] [:th "Created"]]]
+          (into [:tbody]
+                (for [{:keys [id name created-at]} projects]
+                  ^{:key id} [:tr [:td [link {:href (str "/r/p/" id)} name]] [:td.small.muted (ui/format-date created-at)]]))]]]
+       :else [:p.muted "No Projects yet. Create one below, then send its invite link to your Interviewees."])
+     [:div.card {:style {:max-width 720}}
+      [:h2 "New Project"]
+      [project-form {:method :post :path "/api/projects" :new? true}]]]))
+
+(defn- confirm-button
+  "A button that asks before it acts. `confirm` is the question; `run` returns a promise."
+  [{:keys [label confirm-label confirm danger primary run class]}]
+  (let [[confirming set-confirming] (react/useState false)
+        [pending set-pending] (react/useState false)]
+    (if-not confirming
+      [:button {:type "button" :class (or class "btn quiet small") :on-click #(set-confirming true)} label]
+      [:span.row.small
+       confirm
+       [:button {:type "button" :class (str "btn small " (cond danger "danger" primary "primary" :else ""))
+                 :disabled pending
+                 :on-click (fn [] (set-pending true) (p/finally (run) (fn [& _] (set-pending false) (set-confirming false))))}
+        confirm-label]
+       [:button.btn.quiet.small {:type "button" :on-click #(set-confirming false)} "Cancel"]])))
+
+(defn- reset-password-button [project-id {:keys [user-id display-name]}]
+  (let [[result set-result] (react/useState nil)]
+    (cond
+      (:temporary result)
+      [:div.stack.small {:style {:gap 4}}
+       [:span "Temporary password for " display-name " (shown once):"]
+       [ui/copy-field {:value (:temporary result) :label (str "Temporary password for " display-name)}]
+       [:span.muted "They'll choose their own when they sign in."]]
+
+      (:error result) [:span.error (:error result)]
+
+      :else
+      [confirm-button {:label "Reset password" :class "btn small" :primary true :confirm-label "Reset"
+                       :confirm (str "Sign " display-name " out and give them a temporary password?")
+                       :run #(p/let [{:keys [body]} (api/send! :post (str "/api/projects/" project-id "/people/" user-id "/reset-password"))]
+                               (set-result body))}])))
+
+(defn- people-table [project-id people reload]
+  [:div.tablewrap
+   [:table
+    [:thead [:tr [:th "Name"] [:th "Username"] [:th "Gram"] [:th "Last change"] [:th]]]
+    (into [:tbody]
+          (for [{:keys [participant-id user-id username display-name color-index gram-id status sticky-count updated-at done-at] :as person} people]
+            ^{:key participant-id}
+            [:tr
+             [:td [:span.swatch {:style {"--c" (color-for color-index)}}] display-name]
+             [:td.mono.small username]
+             [:td (if (= "done" status)
+                    [link {:href (str "/r/p/" project-id "/gram/" gram-id) :class "pill done"} "Done · view"]
+                    [:span.pill (if (pos? sticky-count) (str "In progress · " sticky-count " Stickies") "Not started")])]
+             [:td.small.muted (ui/format-when (if (= "done" status) done-at updated-at))]
+             [:td [:div.row {:style {:justify-content "flex-end"}}
+                   [reset-password-button project-id person]
+                   [confirm-button {:label "Delete…" :danger true :confirm-label "Delete"
+                                    :confirm (str "Delete " display-name "'s Gram and remove them from this Project? This can't be undone.")
+                                    :run #(p/do (api/send! :delete (str "/api/projects/" project-id "/people/" user-id)) (reload))}]]]]))]])
+
+(defn project-page [{:keys [project-id]}]
+  (let [{:keys [data loading reload set-data] :as load} (api/use-load (str "/api/projects/" project-id))
+        {:keys [project people]} data
+        done (count (filter #(= "done" (:status %)) people))]
+    (ui/use-title (or (:name project) "Project"))
+    [ui/page {}
+     [ui/small-screen-note]
+     [:div.row [link {:href "/r" :class "small"} "← Projects"]]
+     (cond
+       (and loading (not data)) [ui/loading]
+       (:error load) [ui/load-error load]
+       :else
+       [:<>
+        [:div.row
+         [:h1 (:name project)]
+         [:span.spacer]
+         [link {:href (str "/r/p/" project-id "/overlay") :class "btn primary"} (str "Open Overlay (" done " done)")]]
+
+        [:div.card
+         [:h2 "Invite link"]
+         [:p.small.muted "Send this to your Interviewees. Each one creates their own account and sees only their own Gram."]
+         [ui/copy-field {:value (:invite-url project) :label "Invite link"}]
+         [:div [confirm-button {:label "Replace link…" :danger true :confirm-label "Replace link"
+                                :confirm "The current link will stop working."
+                                :run #(p/let [{:keys [ok body]} (api/send! :post (str "/api/projects/" project-id "/invite"))]
+                                        (when ok (set-data (fn [d] (assoc-in d [:project :invite-url] (:invite-url body))))))}]]]
+
+        [:div.card
+         [:h2 "Interviewees"]
+         (if (empty? people)
+           [:p.muted "Nobody has joined yet."]
+           [people-table project-id people reload])
+         [:p.small.muted "You see a Gram only after its Interviewee presses \"I'm done\". If they reopen it, it's hidden again until they finish."]]
+
+        [:div.card {:style {:max-width 720}}
+         [:h2 "Name and Primer"]
+         ^{:key (:id project)}
+         [project-form {:method :put :path (str "/api/projects/" project-id) :initial project
+                        :on-saved (fn [_] (reload))}]]])]))

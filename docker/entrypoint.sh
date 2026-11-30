@@ -3,6 +3,6 @@
 # Set SKIP_MIGRATIONS=1 if you run migrations as a separate step (e.g. several app copies).
 set -e
 if [ "${SKIP_MIGRATIONS:-0}" != "1" ]; then
-  node scripts/migrate.mjs
+  java $JAVA_OPTS -jar emogram.jar migrate
 fi
-exec node server.js
+exec java $JAVA_OPTS -jar emogram.jar

@@ -1,0 +1,24 @@
+;; The browser app's builds (ClojureScript). The server is Clojure on the JVM: see deps.edn.
+;;   :app     the browser app (Reagent on React 19)       -> public/js/main.js
+;;   :test    unit tests, run once with `npm test`        -> out/test.js
+;; The nREPL port is written to .shadow-cljs/nrepl.port (scripts/eval --cljs uses it).
+{:source-paths ["src" "test"]
+
+ :dependencies [[reagent "2.0.1"]
+                [funcool/promesa "12.0.1"]]
+
+ :dev-http {}
+
+ :builds
+ {:app {:target :browser
+        :output-dir "public/js"
+        :asset-path "/js"
+        :modules {:main {:init-fn emogram.client.core/init}}
+        :module-hash-names 8
+        :compiler-options {:infer-externs :auto}
+        :devtools {:after-load emogram.client.core/reload!}}
+
+  :test {:target :node-test
+         :output-to "out/test.js"
+         :ns-regexp "-test$"
+         :autorun true}}}
