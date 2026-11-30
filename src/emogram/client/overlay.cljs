@@ -1,0 +1,238 @@
+(ns emogram.client.overlay
+  "The Overlay: every completed Gram layered, with highlights where many curves pass close
+  together. Click a highlight to see who is there and what they said, or any dot to read
+  that one Sticky."
+  (:require ["react" :as react]
+            [clojure.string :as str]
+            [emogram.client.export :refer [export-button]]
+            [emogram.client.gram.view :refer [color-picker use-sticky-colors]]
+            [emogram.client.router :refer [link]]
+            [emogram.client.ui :as ui]
+            [emogram.gram.curve :refer [curve-path make-curve]]
+            [emogram.gram.geometry :as geo]
+            [emogram.gram.palette :refer [color-for]]
+            [emogram.gram.regions :as regions]
+            [emogram.gram.sticky-colors :as colors]))
+
+(def ^:private g geo/chart-geom)
+(def ^:private W (:W geo/chart))
+(def ^:private H (:H geo/chart))
+(def ^:private cw (/ (- (:r g) (:l g)) (:cols regions/grid)))
+(def ^:private ch (/ (- (:b g) (:t g)) (:rows regions/grid)))
+
+(defn- said [text v style]
+  [:p.said {:style style}
+   (if (str/blank? text) [:em "(empty Sticky, pin only)"] (str/trim text)) " "
+   [:span.mono.small (str (if (>= v 0) "+" "") (.toFixed v 2))]])
+
+(defn- swatch [color] [:span.swatch {:style {"--c" color}}])
+
+(defn- overlay-axes []
+  (let [y0 (geo/y g 0)]
+    [:g
+     (for [i (range 9)] ^{:key i} [:line.grid {:x1 (geo/x g (/ (inc i) 10)) :y1 (:t g) :x2 (geo/x g (/ (inc i) 10)) :y2 (:b g)}])
+     (for [v [1 0.5 -0.5 -1]] ^{:key v} [:line.grid {:x1 (:l g) :y1 (geo/y g v) :x2 (:r g) :y2 (geo/y g v)}])
+     [:line.axis {:x1 (:l g) :y1 (:t g) :x2 (:l g) :y2 (:b g)}]
+     [:line.axis {:x1 (:l g) :y1 y0 :x2 (- (:r g) 8) :y2 y0}]
+     [:path.axis-fill {:d (str "M" (:r g) " " y0 " l-11 -6 v12 z")}]
+     (for [[v e n] [[1 "🙂" "Happy"] [0 "😐" "Neutral"] [-1 "🙁" "Unhappy"]]]
+       ^{:key v} [:text.face {:x (- (:l g) 30) :y (geo/y g v) :text-anchor "middle" :dominant-baseline "central" :aria-label n} e])
+     [:text.lab {:x (+ (:l g) 8) :y (+ y0 20)} "Each person's own start"]
+     [:text.lab {:x (- (:r g) 12) :y (+ y0 20) :text-anchor "end"} "Now"]]))
+
+(defn- outline
+  "SVG path data for the edge of an area."
+  [{:keys [cells]}]
+  (let [has? (set cells)]
+    (apply str
+           (for [[j r] cells
+                 :let [px (+ (:l g) (* j cw)) py (+ (:t g) (* r ch))]]
+             (str (when-not (has? [j (dec r)]) (str "M" px " " py "h" cw))
+                  (when-not (has? [j (inc r)]) (str "M" px " " (+ py ch) "h" cw))
+                  (when-not (has? [(dec j) r]) (str "M" px " " py "v" ch))
+                  (when-not (has? [(inc j) r]) (str "M" (+ px cw) " " py "v" ch)))))))
+
+(defn- sticky-detail [{:keys [person sticky color on-color error name project-id on-close]}]
+  (let [{:keys [u v hidden text]} sticky
+        where (cond (> v 0.25) "a high point" (< v -0.25) "a low point" :else "around neutral")]
+    [:<>
+     [:div.row {:style {:gap 8}}
+      [swatch (:color person)]
+      [:h3 {:style {:margin 0}} (name person)]
+      [:span.spacer]
+      [:button.btn.quiet.small {:type "button" :on-click on-close} "Close"]]
+     [:p.small.muted (str "Starts \"" (if (str/blank? (:start-label person)) "—" (:start-label person)) "\". This Sticky is "
+                          where ", about " (js/Math.round (* u 100)) "% of the way from their start to now.")]
+     [said text v (colors/css-vars color)]
+     [:div.row.small {:style {:gap 8}} "Colour " [color-picker {:value color :on-change on-color}]]
+     (when error [:p.error.small {:role "alert"} error])
+     (when hidden [:p.small.muted "They hid this note on their Gram."])
+     [link {:class "small" :href (str "/r/p/" project-id "/gram/" (:gram-id person))} (str "Open " (name person) "'s Gram")]]))
+
+(defn- region-detail [{:keys [reg people colors on name project-id on-close]}]
+  (let [in-area (filter #((:ids reg) (:user-id %)) people)
+        shown (filter #(on (:user-id %)) in-area)
+        off (remove #(on (:user-id %)) in-area)
+        total (count (filter #(on (:user-id %)) people))]
+    [:<>
+     [:h3 (str (regions/band-name (:band reg)) ": " (count shown) " of " total " people")]
+     [:p.small.muted (str "About " (js/Math.round (* (:u0 reg) 100)) "–" (js/Math.round (* (:u1 reg) 100))
+                          "% of the way from each person's start to now. ")
+      [:button.btn.quiet.small {:type "button" :on-click on-close} "Close"]]
+     (for [p shown
+           :let [near (regions/pins-near reg (:stickies p))]]
+       ^{:key (:user-id p)}
+       [:div.who
+        [:div.row {:style {:gap 8}}
+         [swatch (:color p)]
+         [:strong (name p)]
+         [:span.small.muted (str "starts \"" (if (str/blank? (:start-label p)) "—" (:start-label p)) "\"")]
+         [link {:class "small" :href (str "/r/p/" project-id "/gram/" (:gram-id p))} "Open Gram"]]
+        (if (seq near)
+          (for [s near] ^{:key (:id s)} [said (:text s) (:v s) (colors/css-vars (get-in colors [(:gram-id p) (:id s)]))])
+          [:p.small.muted [:em "No Sticky here. Only their curve passes through."]])])
+     (when (seq off) [:p.small.muted (str "Switched off: " (str/join ", " (map name off)))])]))
+
+(defn overlay [{:keys [project grams]}]
+  (let [{project-id :id project-name :name primer :primer} project
+        people (react/useMemo (fn [] (vec (map-indexed (fn [i gr] (assoc gr :color (color-for (:color-index gr))
+                                                                          :anon-name (str "Interviewee " (inc i))
+                                                                          :curve (make-curve (:stickies gr))))
+                                                       grams)))
+                              #js [grams])
+        [on set-on] (react/useState (fn [] (set (map :user-id people))))
+        [threshold set-threshold] (react/useState (min 4 (max 2 (js/Math.ceil (* (count people) 0.6)))))
+        [closeness set-closeness] (react/useState "close")
+        [anon set-anon] (react/useState false)
+        ;; While an area is open its highlights are frozen, so switching people off only changes the list.
+        [open set-open] (react/useState nil)
+        ;; Or a single Sticky, picked by clicking its pin. Works anywhere, highlighted or not.
+        [pick set-pick] (react/useState nil)
+        [colors recolour color-error] (use-sticky-colors project-id (into {} (for [gr grams] [(:gram-id gr) (into {} (:sticky-colors gr))])))
+        visible (filterv #(on (:user-id %)) people)
+        with-curves (filterv :curve visible)
+        max-thr (max 2 (count with-curves))
+        thr (min threshold max-thr)
+        live (react/useMemo (fn []
+                              (let [curves (for [p with-curves] {:id (:user-id p) :curve (:curve p)})]
+                                (if (>= (count curves) 2)
+                                  (regions/compute-regions curves {:threshold thr :closeness (regions/closeness closeness)})
+                                  [])))
+                            #js [people on thr closeness])
+        shown-regions (or (:regions open) live)
+        sel (when open (nth (:regions open) (:index open)))
+        name (fn [p] (if anon (:anon-name p) (:display-name p)))
+        on-chart-click (fn [^js e]
+                         (let [rect (.getBoundingClientRect (.-currentTarget e))
+                               px (* (/ (- (.-clientX e) (.-left rect)) (.-width rect)) W)
+                               py (* (/ (- (.-clientY e) (.-top rect)) (.-height rect)) H)
+                               j (js/Math.floor (/ (- px (:l g)) cw))
+                               r (js/Math.floor (/ (- py (:t g)) ch))
+                               [best] (reduce (fn [[best best-d] [i reg]]
+                                                (reduce (fn [[best best-d] [a b]]
+                                                          (let [d (js/Math.hypot (- a j) (/ (* (- b r) ch) cw))]
+                                                            (if (< d best-d) [i d] [best best-d])))
+                                                        [best best-d] (:cells reg)))
+                                              [nil 2.5] (map-indexed vector shown-regions))]
+                           (set-open (when best {:regions shown-regions :index best}))
+                           (set-pick nil)))
+        pick-sticky (fn [user-id sticky-id]
+                      (set-open nil)
+                      (set-pick #(if (= % [user-id sticky-id]) nil [user-id sticky-id])))
+        picked (when-let [[user-id sticky-id] pick]
+                 (when-let [person (some #(when (and (= user-id (:user-id %)) (on user-id)) %) people)]
+                   (when-let [sticky (some #(when (= sticky-id (:id %)) %) (:stickies person))]
+                     {:person person :sticky sticky})))
+        exportables (into [{:key "overlay" :label "Overlay with highlights" :anon-allowed true
+                            :file-base (constantly "overlay")
+                            :build (fn [a]
+                                     {:kind :overlay
+                                      :title (str "Overlay: " (count with-curves) " Gram" (when (not= 1 (count with-curves)) "s"))
+                                      :subtitle (str project-name " · Yellow: at least " thr " people " closeness " · Each Gram runs from that person's own start to now")
+                                      :anon a :exported-on (ui/today)
+                                      :legend (for [p with-curves] {:label (if a (:anon-name p) (:display-name p)) :color (:color p)
+                                                                    :start (if (str/blank? (:start-label p)) "—" (:start-label p))})
+                                      :curves (for [p with-curves] {:color (:color p) :pins (:stickies p)})
+                                      :regions shown-regions :grid regions/grid})}]
+                          (for [p people]
+                            {:key (:user-id p) :label (str (:display-name p) "'s Gram") :anon-allowed true
+                             :file-base (fn [a] (str (if a (:anon-name p) (:display-name p)) " gram"))
+                             :build (fn [a]
+                                      {:kind :gram :title (str (if a (:anon-name p) (:display-name p)) "'s Gram")
+                                       :subtitle (str project-name " · Starts: \"" (if (str/blank? (:start-label p)) "—" (:start-label p)) "\"")
+                                       :anon a :exported-on (ui/today) :primer primer :start-label (:start-label p)
+                                       :stickies (:stickies p) :curve-on (:curve-on p) :pins-only (:pins-only p)
+                                       :color (:color p) :sticky-colors (get colors (:gram-id p))})}))]
+    (if (empty? people)
+      [:p.muted "No completed Grams yet. A Gram appears here once its Interviewee presses \"I'm done\"."]
+      [:div.stack
+       (into [:div.row]
+             (for [p people]
+               ^{:key (:user-id p)}
+               [:button.person {:type "button" :aria-pressed (boolean (on (:user-id p))) :style {"--c" (:color p)}
+                                :on-click #(set-on (fn [s] (if (s (:user-id p)) (disj s (:user-id p)) (conj s (:user-id p)))))}
+                [:span.sw] (name p) (when-not (:curve p) [:span.small.muted " (too few Stickies)"])]))
+       [:div.row.small
+        [:label.row {:style {:gap 6}} "Highlight where at least " [:strong thr] " people"
+         [:input {:type "range" :min 2 :max max-thr :value thr
+                  :on-change #(do (set-threshold (js/Number (.. % -target -value))) (set-open nil))}]]
+        [:label.row {:style {:gap 6}} "are"
+         (into [:select.input {:style {:width "auto"} :value closeness
+                               :on-change #(do (set-closeness (.. % -target -value)) (set-open nil))}]
+               (for [[k] regions/closeness-options] ^{:key k} [:option {:value k} k]))]
+        [:span.spacer]
+        [:label.check {:style {:align-items "center"}}
+         [:input {:type "checkbox" :checked anon :on-change #(set-anon (.. % -target -checked))}] " Hide names"]
+        [export-button {:items exportables}]]
+
+       [:div.ov-grid
+        [:div.board.ov-board
+         [:svg.board-svg {:view-box (str "0 0 " W " " H) :on-click on-chart-click :role "img" :aria-label "Overlay of completed Grams"}
+          [overlay-axes]
+          (for [[i reg] (map-indexed vector shown-regions)
+                [j r] (:cells reg)]
+            ^{:key (str i "-" j "-" r)} [:rect.hot {:x (+ (:l g) (* j cw)) :y (+ (:t g) (* r ch)) :width (+ cw 0.4) :height (+ ch 0.4)}])
+          (when sel [:path.sel-edge {:d (outline sel)}])
+          (for [p visible]
+            ^{:key (:user-id p)}
+            [:g {:opacity (if (or (and sel (not ((:ids sel) (:user-id p))))
+                                  (and picked (not= (:user-id p) (get-in picked [:person :user-id]))))
+                            0.2 1)}
+             (when-let [c (:curve p)]
+               [:path {:d (curve-path c g) :fill "none" :stroke (:color p) :stroke-width 3 :stroke-linecap "round"}])
+             (for [s (:stickies p)
+                   :let [is-picked (and picked (= (:id s) (get-in picked [:sticky :id])) (= (:user-id p) (get-in picked [:person :user-id])))
+                         label (str (name p) ": " (if (str/blank? (:text s)) "(empty Sticky)" (str/trim (:text s))))
+                         cx (geo/x g (:u s)) cy (geo/y g (:v s))
+                         pick! #(pick-sticky (:user-id p) (:id s))]]
+               ^{:key (:id s)}
+               [:g.ov-pin {:role "button" :tab-index 0 :aria-label label :aria-pressed (boolean is-picked)
+                           :on-click (fn [^js e] (.stopPropagation e) (pick!))
+                           :on-key-down (fn [^js e] (when (#{"Enter" " "} (.-key e)) (.preventDefault e) (pick!)))}
+                [:title label]
+                [:circle {:cx cx :cy cy :r 11 :fill "transparent"}]
+                (when is-picked [:circle.ov-pin-ring {:cx cx :cy cy :r 10 :stroke (:color p)}])
+                [:circle {:cx cx :cy cy :r (if is-picked 6.5 4.5) :fill (:color p)}]])])]]
+
+        [:aside.card.ov-panel {:aria-live "polite"}
+         (cond
+           picked
+           (let [{:keys [person sticky]} picked
+                 color (get-in colors [(:gram-id person) (:id sticky)] colors/default-color)]
+             [sticky-detail {:person person :sticky sticky :color color
+                             :on-color #(recolour (:gram-id person) (:id sticky) %)
+                             :error color-error :name name :project-id project-id :on-close #(set-pick nil)}])
+
+           (not sel)
+           [:<>
+            [:h3 (if (seq shown-regions)
+                   (str (count shown-regions) " highlighted area" (when (> (count shown-regions) 1) "s"))
+                   "No highlighted areas")]
+            [:p.small.muted
+             (cond
+               (seq shown-regions) "Click a yellow area to see who is there and what their Stickies said, or click any dot to read that one Sticky."
+               (< (count with-curves) 2) "Highlights appear once at least two people with a curve are switched on. Click any dot to read its Sticky."
+               :else (str "No spot has " thr " or more curves close together. Lower the number or choose \"roughly together\". Click any dot to read its Sticky."))]]
+
+           :else
+           [region-detail {:reg sel :people people :colors colors :on on :name name :project-id project-id :on-close #(set-open nil)}])]]])))

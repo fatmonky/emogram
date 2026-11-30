@@ -11,39 +11,109 @@ Decisions behind the design are on the Trello map card "MAP: Emogram". The throw
 prototype that settled the interactions lives on the branch `prototype/emogram-sticky-curve-overlay`
 (never merge it).
 
+## Screenshots
+
+**The Overlay.** Every completed Gram is drawn the same width, from that person's own start to
+now. Yellow cells mark where at least the chosen number of people are close together. Click one
+to see whose Stickies fall there.
+
+![The Overlay for the example Project: seven Grams, with yellow cells where at least four people are close, and the Stickies behind one highlight listed by person](docs/images/overlay-highlight.png)
+
+| A shared high point | A shared low point |
+| --- | --- |
+| ![The Overlay with a high point selected: both Interviewees' Stickies there are listed](docs/images/overlay-high-point.png) | ![The Overlay with a low point selected: both Interviewees' Stickies there are listed](docs/images/overlay-low-point.png) |
+
+**A Project**, as the Researcher sees it: the invite link, each Interviewee and their Gram, and
+the Primer.
+
+![A Project page with its invite link, two Interviewees whose Grams are done, and the Primer](docs/images/project.png)
+
+**One Interviewee's Gram**, opened by the Researcher. Every note shows here, including any the
+Interviewee hid.
+
+![A Researcher viewing one Interviewee's Gram, with five Stickies placed above and below the line](docs/images/researcher-gram-view.png)
+
+### Exports
+
+The Export dialog previews the file. "Remove names" swaps each name for "Interviewee 1",
+"Interviewee 2" and so on, for sharing with a client.
+
+![The Export dialog with a preview of the Overlay, the format buttons and "Remove names" ticked](docs/images/export-dialog.png)
+
+| Overlay, names removed | One Gram |
+| --- | --- |
+| ![An exported Overlay of seven Grams with names removed](docs/images/export-overlay-names-removed.png) | ![An exported Gram with its Primer and two Stickies](docs/images/export-my-gram.png) |
+
+The same Overlay exported as [PNG](docs/images/export-overlay.png) and [SVG](docs/images/export-overlay.svg).
+
 ## Running it locally
 
-You need Node 24 and Postgres.
+You need Node 24, Java 21 or later (Java 25 is what we use), the [Clojure CLI](https://clojure.org/guides/install_clojure),
+[Babashka](https://babashka.org) (`bb`, for `scripts/eval` and the Claude Code hooks) and Postgres.
 
 ```sh
 npm install
 cp .env.example .env.local          # then point DATABASE_URL at your database
 createdb emogram_dev && createdb emogram_test
+npm run build                       # browser app, and the server as target/emogram.jar
 npm run db:migrate
 npm run researcher:create -- <username> "<Display name>"   # prints a temporary password
-npm run dev
+npm start                           # http://localhost:3000
 ```
 
 Researchers are created with that script and choose their own password the first time they
 sign in. Interviewees can only join through a Project's invite link.
 
+**While developing**, run `npm run dev` (shadow-cljs rebuilds the browser app as you save and
+reloads it in the page) and `npm run serve:dev` in a second terminal: the server, with an nREPL
+server whose port is written to `.nrepl-port`. Connect your editor to it, or evaluate from the
+command line:
+
+```sh
+scripts/eval '(+ 1 2)'                                        # in the server
+scripts/eval -n emogram.server.db '(query "select count(*) from users" [])'
+scripts/eval --cljs '(.-title js/document)'                   # in the open browser app
+```
+
+Re-evaluating a server function changes the running server straight away; `(user/reset)`
+reloads everything that changed on disk.
+
+**With Claude Code**, `.claude/settings.json` adds two hooks: after each edit to a Clojure or
+ClojureScript file, clj-kondo checks it and server code is loaded into the running REPL; and
+before Claude finishes, lint and the unit tests run if Clojure files changed. `AGENTS.md`
+describes the REPL-first way of working that Claude follows.
+
 ## Checks
 
 ```sh
-npm test            # unit tests: curve, overlap areas, export
-npm run test:e2e    # end-to-end: whole loop in a real browser, against emogram_test
-npm run typecheck
-npm run lint
+npm test            # unit tests: curve, overlap areas, Gram checks, export; then the server's
+npm run test:e2e    # builds, then the whole loop in a real browser, against emogram_test
+npm run lint        # clj-kondo
 ```
 
 The end-to-end tests reset the `emogram_test` database every run.
 
 ## How it's built
 
-- Next.js 16 (App Router) with server actions; Cache Components is off because every page depends on who's signed in.
-- Postgres through Drizzle ORM (`src/db/schema.ts`, migrations in `drizzle/`).
-- Emogram's own username and password accounts: Argon2 hashes, database sessions in an httpOnly cookie (`src/lib/auth`).
-- Gram logic shared by the editor, the Overlay and export lives in `src/lib/gram` (monotone curve, chart geometry, overlap areas) and `src/lib/export` (standalone SVG; PNG, JPG and PDF are drawn from it).
+The server is Clojure (`deps.edn`); the browser app is ClojureScript, compiled by [shadow-cljs](https://github.com/thheller/shadow-cljs) (`shadow-cljs.edn`). Code both use is `.cljc`.
+
+- **Browser app** (`src/emogram/client`): [Reagent](https://reagent-project.github.io/) on React 19. One page,
+  with its own addresses for each screen, talking to the server's JSON API.
+- **Server** (`src/emogram/server`): Clojure on the JVM, with Ring on Jetty. It serves the JSON
+  API under `/api` and the browser app for every other address. Postgres through next.jdbc and
+  HikariCP, with plain SQL. `npm run build` makes it one jar, which also runs the admin
+  commands (`java -jar target/emogram.jar migrate`).
+- **Accounts**: Emogram's own usernames and passwords. Argon2 hashes, database sessions in an
+  httpOnly cookie (`src/emogram/server/auth.clj`). Hashes made by the first version still work. Changes must come from Emogram's own pages
+  (same-origin check, SameSite cookies, JSON only).
+- **Gram logic** shared by the editor, the Overlay and export lives in `src/emogram/gram`
+  (monotone curve, chart geometry, overlap areas, Sticky colours, autosave checks) and
+  `src/emogram/export` (standalone SVG; PNG, JPG and PDF are drawn from it).
+- **Migrations** are SQL files in `drizzle/`, run by `npm run db:migrate`
+  (`src/emogram/server/migrate.clj`). The folder and its tracking table come from the first
+  version, which used Drizzle; the runner follows the same rules, so a database made by that
+  version carries on as it is. Add one with `npm run db:new-migration -- <name>`.
+- Fonts are served by Emogram itself, copied from `@fontsource` at build time.
 
 | Who | Page |
 | --- | --- |
@@ -60,7 +130,7 @@ database up to date, then serves the app on port 3000.
 
 ```bash
 docker compose up --build -d                      # then open http://localhost:8080
-docker compose exec app node scripts/create-researcher.mjs <username> "<Display name>"
+docker compose exec app java -jar emogram.jar create-researcher <username> "<Display name>"
 ```
 
 The database lives in the `db-data` volume, so it survives restarts and rebuilds.
@@ -103,13 +173,14 @@ ECS, Fly.io, Render, DigitalOcean App Platform, or a plain VM). Put it behind ht
 
 ## Deploying without Docker
 
-Host the app and the database in a Singapore region (for example Vercel with Neon or
-Supabase in `ap-southeast-1`), set `DATABASE_URL`, run `npm run db:migrate`, and set
-`APP_URL` to the public address so invite links are right.
+Any host with Java 21 or later works; it doesn't need Node. Build with `npm run build`, then copy
+`target/emogram.jar`, `public/` and `drizzle/` into one folder. Set `APP_ENV=production`,
+`DATABASE_URL` (a Singapore-region database) and `APP_URL`, run `java -jar emogram.jar migrate`
+from that folder, and start `java -jar emogram.jar`.
 
 ## Not done yet
 
-- No lawyer has checked the consent wording (`src/lib/gram/copy.ts`) or how long Grams are kept.
+- No lawyer has checked the consent wording (`src/emogram/gram/copy.cljs`) or how long Grams are kept.
 - No rate limit on sign-in attempts, and no password reset by email (Researchers reset Interviewees' passwords).
 - No way to close or delete a Project from the app.
 - Exports use a system font and a light palette; PDFs are an image on an A4 page; very long notes are cut off with "…".

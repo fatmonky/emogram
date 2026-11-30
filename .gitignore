@@ -13,9 +13,6 @@
 # testing
 /coverage
 
-# next.js
-/.next/
-/out/
 
 # production
 /build
@@ -36,20 +33,26 @@ yarn-error.log*
 # vercel
 .vercel
 
-# typescript
-*.tsbuildinfo
-next-env.d.ts
 
 # local env (keep .env.example)
 !.env.example
 
 # e2e
-/.next-e2e/
 /test-results/
 /playwright-report/
 
-# bundled scripts for the Docker image
-/dist-scripts/
 
 # database backups from docker compose
 /backups/
+
+# ClojureScript builds
+/.shadow-cljs/
+/out/
+/public/js/
+/public/fonts/
+/.clj-kondo/.cache/
+/.cpcache/
+/target/
+/.nrepl-port
+/.claude/.checks-passed
+/.claude/settings.local.json

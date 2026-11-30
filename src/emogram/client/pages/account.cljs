@@ -1,0 +1,144 @@
+(ns emogram.client.pages.account
+  "Home, signing in, choosing a password, and joining a Project from an invite link."
+  (:require ["react" :as react]
+            [emogram.client.api :as api]
+            [emogram.client.router :refer [link]]
+            [emogram.client.ui :as ui :refer [field]]
+            [emogram.gram.copy :as copy]
+            [promesa.core :as p]))
+
+(defn- use-form
+  "Submitting a form to the API: {:error :pending :on-submit}. On success, follows the
+  server's redirect; `on-ok` can handle other answers."
+  [method path & [{:keys [on-ok]}]]
+  (let [[state set-state] (react/useState {})]
+    (assoc state
+           :on-submit (fn [^js e]
+                        (.preventDefault e)
+                        (set-state {:pending true})
+                        ;; Read the form now: React clears the event once this handler returns.
+                        (let [values (ui/form-values (.-currentTarget e))]
+                          (p/let [{:keys [ok body]} (api/send! method path values)]
+                            (cond
+                              (not ok) (set-state {:error (:error body)})
+                              on-ok (do (set-state {}) (on-ok body))
+                              (:redirect body) (api/follow! body)
+                              :else (set-state {}))))))))
+
+(defn home-page []
+  (ui/use-title nil)
+  (let [{:keys [user]} @api/session]
+    (ui/use-redirect (when user (if (:must-change-password user) "/account/password" (api/home-for user))))
+    [ui/page {:narrow true}
+     [:div.card
+      [:h1 "Emogram"]
+      [:p "Emotional seismograms, filled in at your own pace. Interviewees chart how they felt over time; Researchers layer everyone's Grams to see shared highs and lows."]
+      [:p.muted.small "Joining a Project? Open the invite link your Researcher sent you."]
+      [:div.row [link {:href "/sign-in" :class "btn primary"} "Sign in"]]]]))
+
+(defn sign-in-page []
+  (ui/use-title "Sign in")
+  (let [{:keys [user]} @api/session
+        {:keys [error pending on-submit]} (use-form :post "/api/sign-in")]
+    (ui/use-redirect (when user (api/home-for user)))
+    [ui/page {:narrow true}
+     [:div.card
+      [:h1 "Sign in"]
+      [:form.stack {:on-submit on-submit}
+       [field {:label "Username"} [:input {:name "username" :auto-complete "username" :required true}]]
+       [field {:label "Password"} [:input {:name "password" :type "password" :auto-complete "current-password" :required true}]]
+       [ui/error-text error]
+       [:button.btn.primary {:disabled pending} (if pending "Signing in…" "Sign in")]]
+      [:p.small.muted "New here? Use the invite link your Researcher sent you. Forgotten your password? Ask your Researcher to reset it."]]]))
+
+(defn password-page []
+  (ui/use-title "Password")
+  (let [{:keys [user]} @api/session
+        temporary (:must-change-password user)
+        {:keys [error pending on-submit]} (use-form :post "/api/account/password")]
+    (ui/use-redirect (when-not user "/sign-in"))
+    [ui/page {:narrow true}
+     (when user
+       [:div.card
+        [:h1 (if temporary "Choose your own password" "Change your password")]
+        (when temporary [:p.notice "You signed in with a temporary password. Choose your own to carry on."])
+        [:form.stack {:on-submit on-submit}
+         [field {:label (if temporary "Temporary password" "Current password")}
+          [:input {:name "current" :type "password" :auto-complete "current-password" :required true}]]
+         [field {:label "New password" :hint "At least 10 characters."}
+          [:input {:name "password" :type "password" :auto-complete "new-password" :min-length 10 :required true}]]
+         [field {:label "New password again"}
+          [:input {:name "confirm" :type "password" :auto-complete "new-password" :required true}]]
+         [ui/error-text error]
+         [:button.btn.primary {:disabled pending} (if pending "Saving…" "Save new password")]]])]))
+
+(defn- consent-box [points]
+  [:div.stack
+   (into [:ul.plain.small] (for [pt points] ^{:key pt} [:li pt]))
+   [:label.check [:input {:type "checkbox" :name "consent" :required true}]
+    [:span "I've read this and agree to take part using Emogram."]]])
+
+(defn- join-new-form [token consent]
+  (let [{:keys [error pending on-submit]} (use-form :post (str "/api/invite/" token "/new"))]
+    [:form.stack {:on-submit on-submit}
+     [field {:label "Your name" :hint "Your Researcher sees this next to your Gram."}
+      [:input {:name "display-name" :auto-complete "name" :required true :max-length 80}]]
+     [field {:label "Choose a username" :hint "3 to 32 characters: letters, numbers, dots, dashes or underscores."}
+      [:input {:name "username" :auto-complete "username" :required true}]]
+     [field {:label "Choose a password" :hint "At least 10 characters. If you forget it, your Researcher can reset it."}
+      [:input {:name "password" :type "password" :auto-complete "new-password" :min-length 10 :required true}]]
+     [field {:label "Password again"}
+      [:input {:name "confirm" :type "password" :auto-complete "new-password" :required true}]]
+     [consent-box consent]
+     [ui/error-text error]
+     [:button.btn.primary {:disabled pending} (if pending "Joining…" "Create account and join")]]))
+
+(defn- join-existing-form [token consent]
+  (let [{:keys [error pending on-submit]} (use-form :post (str "/api/invite/" token "/existing"))]
+    [:form.stack {:on-submit on-submit}
+     [field {:label "Username"} [:input {:name "username" :auto-complete "username" :required true}]]
+     [field {:label "Password"} [:input {:name "password" :type "password" :auto-complete "current-password" :required true}]]
+     [consent-box consent]
+     [ui/error-text error]
+     [:button.btn {:disabled pending} (if pending "Joining…" "Sign in and join")]]))
+
+(defn- join-signed-in-form [token consent display-name]
+  (let [{:keys [error pending on-submit]} (use-form :post (str "/api/invite/" token "/join"))]
+    [:form.stack {:on-submit on-submit}
+     [:p "You're signed in as " [:strong display-name] "."]
+     [consent-box consent]
+     [ui/error-text error]
+     [:button.btn.primary {:disabled pending} (if pending "Joining…" "Join this Project")]]))
+
+(defn invite-page [{:keys [token]}]
+  (ui/use-title "Join a Project")
+  (let [{:keys [user]} @api/session
+        {:keys [data loading] :as load} (api/use-load (str "/api/invite/" (js/encodeURIComponent token)))
+        inv (:invite data)]
+    [ui/page {:narrow true}
+     (cond
+       loading [ui/loading]
+       (:error load) [ui/load-error load]
+       (not inv) [:div.card
+                  [:h1 "This invite link doesn't work"]
+                  [:p "It may have been replaced with a new one. Ask your Researcher to send you the current link."]]
+       :else
+       (let [{:keys [project-name researcher-name]} inv
+             consent (copy/interviewee-consent project-name researcher-name)]
+         [:<>
+          [:div.card
+           [:p.small.muted researcher-name " has invited you to"]
+           [:h1 project-name]
+           [:p "You'll make an emotional seismogram, a Gram: a chart of how you felt over time, with a note for each moment that stood out. Take your time. It saves as you go, so you can come back to it."]
+           [:p.notice "You'll need a laptop or desktop computer to fill in your Gram."]]
+          (cond
+            (= "researcher" (:role user))
+            [:div.card [:p "You're signed in as a Researcher. Sign out first to join as an Interviewee."]]
+
+            user
+            [:div.card [:h2 "Join"] [join-signed-in-form token consent (:display-name user)]]
+
+            :else
+            [:<>
+             [:div.card [:h2 "Create your account"] [join-new-form token consent]]
+             [:div.card [:h2 "Already have an Emogram account?"] [join-existing-form token consent]]])]))]))
