@@ -85,7 +85,7 @@
 (deftest migrations
   (let [ms (migrate/migrations "drizzle")]
     (testing "every migration in the journal, in order"
-      (is (= ["0000_init" "0001_sticky_colors"] (take 2 (map :tag ms))))
+      (is (= ["0000_init" "0001_sticky_colors" "0002_project_expiry"] (take 3 (map :tag ms))))
       (is (apply < (map :when ms))))
     (testing "the recorded hash is the SHA-256 of the file, as Drizzle recorded it"
       (is (every? #(re-matches #"[0-9a-f]{64}" (:hash %)) ms))

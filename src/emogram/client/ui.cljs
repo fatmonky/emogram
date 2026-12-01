@@ -3,6 +3,7 @@
   (:require ["react" :as react]
             [emogram.client.api :as api]
             [emogram.client.router :as router :refer [link]]
+            [emogram.gram.retention :as retention]
             [promesa.core :as p]))
 
 (defn use-title
@@ -108,6 +109,33 @@
   (if d (.toLocaleString (js/Date. d) "en-GB" #js {:day "numeric" :month "short" :hour "2-digit" :minute "2-digit"}) "—"))
 
 (defn today [] (format-date (js/Date.)))
+
+;; ---------- Automatic deletion ----------
+
+(defn use-hourly-tick
+  "Re-renders the component every hour, so a day count stays right on a page left open."
+  []
+  (let [[_ set-tick] (react/useState 0)]
+    (react/useEffect (fn [] (let [t (js/setInterval #(set-tick inc) 3600000)] #(js/clearInterval t))) #js [])))
+
+(defn days-text [n] (case n 0 "today" 1 "1 day" (str n " days")))
+
+(defn expiry
+  "{:days :date :soon} for a Project's expires-at: whole days left (rounded up), the date, and
+  whether it's 3 days or fewer away."
+  [expires-at]
+  (let [d (js/Date. expires-at)
+        days (retention/days-left (.getTime d) (js/Date.now))]
+    {:days days :date (format-date d) :soon (<= days 3)}))
+
+(defn expiry-badge
+  "\"Deleted in 23 days · 23 Dec 2026\" for a Project's expires-at. `subject` replaces
+  \"Deleted\", e.g. \"Your Gram is deleted\"."
+  [{:keys [expires-at subject] :or {subject "Deleted"}}]
+  (use-hourly-tick)
+  (let [{:keys [days date soon]} (expiry expires-at)]
+    [:span {:class ["expiry" (when soon "soon")] :title (str "Deleted automatically on " date)}
+     (str subject (if (zero? days) " today" (str " in " (days-text days)))) [:span.muted " · " date]]))
 
 (defn form-values
   "The named fields of a submitted form, as a map of keywords to strings. Checkboxes are true when ticked."

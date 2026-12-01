@@ -166,7 +166,8 @@
                                           doc))}]}]]
     [:div.stack.editor
      [:div.primer
-      [:div.row [:span.eyebrow (str "Primer · " project-name)]]
+      [:div.row [:span.eyebrow (str "Primer · " project-name)] [:span.spacer]
+       [ui/expiry-badge {:expires-at (:expires-at project) :subject "This Project and your Gram are deleted"}]]
       [:p primer]]
 
      (if (= "done" status)

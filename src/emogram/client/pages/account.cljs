@@ -143,8 +143,8 @@
                   [:h1 "This invite link doesn't work"]
                   [:p "It may have been replaced with a new one. Ask your Researcher to send you the current link."]]
        :else
-       (let [{:keys [project-name researcher-name]} inv
-             consent (copy/interviewee-consent project-name researcher-name)]
+       (let [{:keys [project-name researcher-name expires-at]} inv
+             consent (copy/interviewee-consent project-name researcher-name (:date (ui/expiry expires-at)))]
          [:<>
           [:div.card
            [:p.small.muted researcher-name " has invited you to"]

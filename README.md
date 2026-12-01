@@ -5,7 +5,8 @@ Emotional seismograms, filled in at your own pace. A Researcher runs a **Project
 chart of how they felt over time, with a **Sticky** and **Pin** for each moment) and presses
 "I'm done". The Researcher layers everyone's completed Grams in the **Overlay**, which
 highlights shared highs and lows, and exports any of it as PNG, JPG, SVG or PDF, with a
-name-free version for clients.
+name-free version for clients. Each Project deletes itself 30 days after it was created or
+last reset, and everyone sees the countdown.
 
 Decisions behind the design are on the Trello map card "MAP: Emogram". The throwaway
 prototype that settled the interactions lives on the branch `prototype/emogram-sticky-curve-overlay`
@@ -200,10 +201,74 @@ docker compose start app
 | `DATABASE_URL` | Required. A managed Postgres in Singapore (e.g. `ap-southeast-1`) is better than one in a container: it has backups. |
 | `APP_URL` | The public `https://` address, for invite links. |
 | `COOKIE_SECURE` | Leave unset when served over https. `false` only for plain http (the compose file sets this). |
+| `RESEARCHER_SIGNUP` | `off` to stop anyone creating a Researcher account at `/sign-up`. |
 | `SKIP_MIGRATIONS` | `1` if you run migrations as their own step, e.g. when running several copies. |
 
 Any container host with a Singapore region works (e.g. Google Cloud Run, AWS App Runner or
 ECS, Fly.io, Render, DigitalOcean App Platform, or a plain VM). Put it behind https.
+
+## Deploying to a DigitalOcean Droplet
+
+The cheapest way to run Emogram for real is one 1 GB Droplet in Singapore. It runs the app,
+its Postgres and the nightly backups with `compose.yaml`, and `compose.prod.yaml` adds
+[Caddy](https://caddyserver.com) for https on your domain. GitHub Actions
+(`.github/workflows/ci.yml`) tests every push and, on `main`, publishes the image to
+`ghcr.io/fatmonky/emogram`, so the Droplet only downloads it.
+
+1. **The image.** Merge to `main` and wait for the CI run to finish. Then, once, on GitHub:
+   your profile → Packages → `emogram` → Package settings → change visibility to Public, so
+   the Droplet can pull it without a login. (Or keep it private and run `docker login ghcr.io`
+   on the Droplet with a token that can read packages.)
+2. **The Droplet.** In DigitalOcean: Create → Droplet → region Singapore → Ubuntu 24.04 →
+   Basic, Regular, 1 GB → add your SSH key. Note its IP address.
+3. **The domain.** Where you bought `emogram.work`, add two DNS records: `A` for `@` and `A`
+   for `www`, both pointing at the Droplet's IP. Once they have spread,
+   `dig +short emogram.work` shows the IP.
+4. **Set up the Droplet** (`ssh root@<ip>`):
+
+   ```bash
+   curl -fsSL https://get.docker.com | sh                    # Docker and docker compose
+   fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+   echo '/swapfile none swap sw 0 0' >> /etc/fstab            # swap, so 1 GB is enough
+   ufw allow OpenSSH && ufw allow 80 && ufw allow 443 && ufw --force enable
+   git clone https://github.com/fatmonky/emogram.git /opt/emogram && cd /opt/emogram
+   cp docker/production.env.example .env && nano .env         # DOMAIN, POSTGRES_PASSWORD, RESEARCHER_SIGNUP
+   docker compose -f compose.yaml -f compose.prod.yaml up -d
+   ```
+
+   Open `https://emogram.work`. The first visit can take a minute while Caddy gets the
+   certificate.
+5. **Updating** after a merge to `main`, once CI has published the new image:
+
+   ```bash
+   cd /opt/emogram && git pull
+   docker compose -f compose.yaml -f compose.prod.yaml pull
+   docker compose -f compose.yaml -f compose.prod.yaml up -d
+   ```
+
+   Migrations run as the app starts.
+
+To follow the logs on the Droplet, run
+`docker compose -f compose.yaml -f compose.prod.yaml logs -f app`. To create a Researcher,
+run the same `docker compose -f compose.yaml -f compose.prod.yaml` with
+`exec app java -jar emogram.jar create-researcher <username> "<Name>"`.
+
+**Backups.** The nightly dumps land in `/opt/emogram/backups` on the Droplet. Copy them off it
+as well (see Backups above), for example to DigitalOcean Spaces with `rclone`, or turn on
+DigitalOcean's Droplet backups. A deleted Project survives in each copy for as long as that
+copy is kept. With the defaults, that's up to `BACKUP_KEEP` (14) more days in the nightly
+dumps, and up to 4 weeks in Droplet backups.
+
+## Automatic deletion
+
+Each Project is deleted 30 days after it was created or last reset. That covers its invite
+link, every Gram and membership, and the accounts of Interviewees who are in no other
+Project. Researchers see a day-by-day countdown on each Project and can reset it to 30 days
+at any time. Interviewees see the date before they join, and at the top of their Gram.
+
+An expired Project disappears from every page at once. The server deletes it within 10
+minutes (`src/emogram/server/retention.clj`), or straight away with
+`java -jar emogram.jar delete-expired`. The 30 days are set in `src/emogram/gram/retention.cljc`.
 
 ## Deploying without Docker
 
@@ -216,5 +281,5 @@ from that folder, and start `java -jar emogram.jar`.
 
 - No lawyer has checked the consent wording (`src/emogram/gram/copy.cljs`) or how long Grams are kept.
 - No rate limit on sign-in or sign-up attempts, and no password reset by email (Researchers reset Interviewees' passwords).
-- No way to close or delete a Project from the app.
-- Exports use a system font and a light palette; PDFs are an image on an A4 page; very long notes are cut off with "…".
+- No way to delete a Project straight away from the app; it deletes itself after 30 days.
+- Exports use a system font and a light palette. PDF pages are images, so their text can't be selected. Very long notes are cut off with "…".

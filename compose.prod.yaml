@@ -1,0 +1,44 @@
+# Production on one small server (e.g. a 1 GB DigitalOcean Droplet), on top of compose.yaml:
+# Caddy serves your domain over https, the app runs the image GitHub Actions publishes, and
+# Java and Postgres are sized to share 1 GB. See README "Deploying to a DigitalOcean Droplet".
+#
+#   docker compose -f compose.yaml -f compose.prod.yaml pull
+#   docker compose -f compose.yaml -f compose.prod.yaml up -d
+#
+# Settings come from .env next to this file (copy docker/production.env.example).
+services:
+  db:
+    # Smaller than Postgres's defaults, to leave room for Java on a 1 GB machine.
+    command: postgres -c shared_buffers=64MB -c max_connections=25 -c work_mem=2MB
+
+  app:
+    image: ${APP_IMAGE:-ghcr.io/fatmonky/emogram:latest}
+    build: !reset null
+    # Only Caddy is reachable from outside.
+    ports: !reset []
+    environment:
+      APP_URL: https://${DOMAIN:?Set DOMAIN in .env, e.g. DOMAIN=emogram.work}
+      COOKIE_SECURE: "true"
+      # A fixed heap: the image's default (75% of the machine) would leave Postgres no room.
+      JAVA_OPTS: -Xmx320m -XX:MaxMetaspaceSize=128m -XX:+UseSerialGC
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Caddy's certificates. Keep this volume, or Let's Encrypt may rate-limit new ones.
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  caddy-data:
+  caddy-config:
