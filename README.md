@@ -237,7 +237,30 @@ its Postgres and the nightly backups with `compose.yaml`, and `compose.prod.yaml
    ```
 
    Open `https://emogram.work`. The first visit can take a minute while Caddy gets the
-   certificate.
+   certificate. If the domain's DNS is on Cloudflare with its proxy on, set SSL/TLS to
+   **Full (strict)**; Flexible gives a redirect loop.
+
+   Then stop logging in as root. Make your own account, still as root (`<you>` is your
+   username; the `docker` group lets it run `docker compose` without `sudo`):
+
+   ```bash
+   adduser --disabled-password --gecos "" <you> && usermod -aG sudo,docker <you>
+   install -d -m 700 -o <you> -g <you> /home/<you>/.ssh
+   install -m 600 -o <you> -g <you> /root/.ssh/authorized_keys /home/<you>/.ssh/
+   chown -R <you>:<you> /opt/emogram
+   passwd <you>                                               # its sudo password
+   ```
+
+   Check `ssh <you>@<ip>` and `sudo whoami` work from a second window, then turn off root
+   logins:
+
+   ```bash
+   printf "PermitRootLogin no\nPasswordAuthentication no\n" > /etc/ssh/sshd_config.d/00-hardening.conf
+   sshd -t && systemctl reload ssh
+   ```
+
+   If your Mac has many SSH keys and the Droplet says "Too many authentication failures",
+   name the key: `ssh -i ~/.ssh/<key> -o IdentitiesOnly=yes <you>@<ip>`.
 5. **Updating** after a merge to `main`, once CI has published the new image:
 
    ```bash
