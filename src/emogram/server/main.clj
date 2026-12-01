@@ -103,7 +103,8 @@
      :body (str "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
                 "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
                 "<title>Emogram</title><meta name=\"description\" content=\"Emotional seismograms, filled in at your own pace.\">"
-                "<link rel=\"icon\" href=\"/favicon.ico\"><link rel=\"stylesheet\" href=\"/styles.css\">"
+                "<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"32x32\"><link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">"
+                "<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\"><link rel=\"stylesheet\" href=\"/styles.css\">"
                 "</head><body><div id=\"app\"></div><script src=\"/js/" script "\"></script></body></html>")}))
 
 ;; ---------- Requests ----------
