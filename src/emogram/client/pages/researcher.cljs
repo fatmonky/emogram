@@ -1,11 +1,13 @@
 (ns emogram.client.pages.researcher
-  "The Researcher's Projects, and one Project: its invite link, Interviewees, and Primer."
+  "The Researcher's Projects, and one Project: when it's deleted, its invite link,
+  Interviewees, and Primer."
   (:require ["react" :as react]
             [emogram.client.api :as api]
             [emogram.client.router :refer [link]]
             [emogram.client.ui :as ui :refer [field]]
             [emogram.gram.copy :as copy]
             [emogram.gram.palette :refer [color-for]]
+            [emogram.gram.retention :as retention]
             [promesa.core :as p]))
 
 (defn- project-form
@@ -26,7 +28,9 @@
      [field {:label "Primer" :hint "Every Interviewee in this Project sees this at the top of their Gram while they fill it in."}
       [:textarea {:name "primer" :required true :max-length 1200 :default-value (or (:primer initial) copy/default-primer)}]]
      (when new?
-       [:label.check [:input {:type "checkbox" :name "consent" :required true}] [:span copy/researcher-consent-confirmation]])
+       [:<>
+        [:p.small.muted copy/project-retention-note]
+        [:label.check [:input {:type "checkbox" :name "consent" :required true}] [:span copy/researcher-consent-confirmation]]])
      [ui/error-text error]
      (when saved [:p.small {:role "status"} "Saved."])
      [:div.row
@@ -46,10 +50,11 @@
        [:div.card
         [:div.tablewrap
          [:table
-          [:thead [:tr [:th "Project"] [:th "Created"]]]
+          [:thead [:tr [:th "Project"] [:th "Created"] [:th "Automatic deletion"]]]
           (into [:tbody]
-                (for [{:keys [id name created-at]} projects]
-                  ^{:key id} [:tr [:td [link {:href (str "/r/p/" id)} name]] [:td.small.muted (ui/format-date created-at)]]))]]]
+                (for [{:keys [id name created-at expires-at]} projects]
+                  ^{:key id} [:tr [:td [link {:href (str "/r/p/" id)} name]] [:td.small.muted (ui/format-date created-at)]
+                              [:td [ui/expiry-badge {:expires-at expires-at}]]]))]]]
        :else [:p.muted "No Projects yet. Create one below, then send its invite link to your Interviewees."])
      [:div.card {:style {:max-width 720}}
       [:h2 "New Project"]
@@ -69,6 +74,34 @@
                  :on-click (fn [] (set-pending true) (p/finally (run) (fn [& _] (set-pending false) (set-confirming false))))}
         confirm-label]
        [:button.btn.quiet.small {:type "button" :on-click #(set-confirming false)} "Cancel"]])))
+
+(defn- deletion-card
+  "How long until the Project is deleted, counting down by the day, and the way to restart
+  the countdown."
+  [{:keys [project-id expires-at on-renewed]}]
+  (ui/use-hourly-tick)
+  (let [[{:keys [pending error renewed]} set-state] (react/useState {})
+        {:keys [days date soon]} (ui/expiry expires-at)]
+    [:section.card {:aria-labelledby "deletion-title"}
+     [:h2 {:id "deletion-title"} "Automatic deletion"]
+     [:div {:class ["countdown" (when soon "soon")]}
+      [:div.stack {:style {:gap 2}}
+       [:span.days (if (zero? days) "Today" days)]
+       [:span.small.muted (case days 0 "" 1 "day left" "days left")]]
+      [:p {:style {:flex "1 1 320px"}}
+       "On " [:strong date] ", this Project and everything in it is deleted for good: the invite link, every Interviewee's Gram, and the accounts of Interviewees who aren't in another of your Projects. Your Interviewees see this date too. Files you've already exported aren't affected."]]
+     [:div.row
+      [:button.btn {:type "button" :disabled pending
+                    :on-click (fn []
+                                (set-state {:pending true})
+                                (p/let [{:keys [ok body]} (api/send! :post (str "/api/projects/" project-id "/renew"))]
+                                  (if ok
+                                    (do (on-renewed (:expires-at body)) (set-state {:renewed true}))
+                                    (set-state {:error (:error body)}))))}
+       (if pending "Resetting…" (str "Reset to " retention/days " days"))]
+      [:span.small.muted (str "Starts the " retention/days "-day countdown again from today.")]
+      (when renewed [:span.small {:role "status"} (str "Done: now deleted on " date ".")])
+      [ui/error-text error]]]))
 
 (defn- reset-password-button [project-id {:keys [user-id display-name]}]
   (let [[result set-result] (react/useState nil)]
@@ -124,6 +157,9 @@
          [:h1 (:name project)]
          [:span.spacer]
          [link {:href (str "/r/p/" project-id "/overlay") :class "btn primary"} (str "Open Overlay (" done " done)")]]
+
+        [deletion-card {:project-id project-id :expires-at (:expires-at project)
+                        :on-renewed (fn [t] (set-data (fn [d] (assoc-in d [:project :expires-at] t))))}]
 
         [:div.card
          [:h2 "Invite link"]

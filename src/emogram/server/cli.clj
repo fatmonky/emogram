@@ -8,6 +8,8 @@
         Creates a Researcher with a temporary password, which they change when they first
         sign in. (Researchers can also sign up at /sign-up unless RESEARCHER_SIGNUP=off;
         Interviewees join by invite link.)
+    delete-expired
+        Deletes every expired Project now. The server also does this every 10 minutes.
     new-migration <name>
         Adds an empty migration to drizzle/.
 
@@ -17,7 +19,8 @@
             [emogram.server.auth :as auth]
             [emogram.server.db :as db]
             [emogram.server.env :as env]
-            [emogram.server.migrate :as migrate]))
+            [emogram.server.migrate :as migrate]
+            [emogram.server.retention :as retention]))
 
 (defn- migrations-dir [] (env/get-env "MIGRATIONS_DIR" "drizzle"))
 
@@ -62,9 +65,12 @@
     (try
       (case cmd
         "migrate" (run-migrate)
+        "delete-expired" (let [{:keys [projects accounts]} (retention/delete-expired!)]
+                           (println (str "Deleted " projects " expired Project(s) and " accounts " Interviewee account(s)."))
+                           0)
         "create-researcher" (apply run-create-researcher (take 2 (concat more [nil nil])))
         "new-migration" (if-let [n (first more)]
                           (do (println "Created" (migrate/new-migration! (migrations-dir) n)) 0)
                           (fail "Usage: npm run db:new-migration -- <name>"))
-        (fail "Commands: migrate | create-researcher <username> \"<Display name>\" | new-migration <name>"))
+        (fail "Commands: migrate | create-researcher <username> \"<Display name>\" | delete-expired | new-migration <name>"))
       (finally (db/close!)))))

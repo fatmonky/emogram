@@ -1,7 +1,8 @@
 (ns emogram.server.api
   "The JSON API the browser app talks to. Every handler checks who is signed in before it
   reads or changes anything: Researchers see only their own Projects and only completed
-  Grams; Interviewees see only their own Gram."
+  Grams; Interviewees see only their own Gram. A Project past its expires_at is treated as
+  gone everywhere, before emogram.server.retention deletes it."
   (:require [clojure.string :as str]
             [emogram.gram.doc :as doc]
             [emogram.gram.sticky-colors :as colors]
@@ -9,7 +10,8 @@
             [emogram.server.db :as db]
             [emogram.server.env :as env]
             [emogram.server.http :as http :refer [not-found! ok]]
-            [emogram.server.json :as json])
+            [emogram.server.json :as json]
+            [emogram.server.retention :as retention])
   (:import (java.security SecureRandom)
            (java.util Base64)))
 
@@ -103,8 +105,9 @@
 ;; ---------- Invite ----------
 
 (defn- invite-by-token [token]
-  (db/query-one "select p.id, p.name, u.display_name as researcher_name
-                 from projects p join users u on u.id = p.researcher_id where p.invite_token = ?" [token]))
+  (db/query-one "select p.id, p.name, p.expires_at, u.display_name as researcher_name
+                 from projects p join users u on u.id = p.researcher_id
+                 where p.invite_token = ? and p.expires_at > now()" [token]))
 
 (defn- join-project!
   "Adds the Interviewee to the Project (idempotent) and gives them an empty Gram."
@@ -121,7 +124,7 @@
 
 (defn invite [{:keys [params]}]
   (let [inv (invite-by-token (:token params))]
-    (ok {:invite (when inv {:project-name (:name inv) :researcher-name (:researcher-name inv)})})))
+    (ok {:invite (when inv {:project-name (:name inv) :researcher-name (:researcher-name inv) :expires-at (:expires-at inv)})})))
 
 (defn join-new [{:keys [params body]}]
   (let [values {:display-name (s (:display-name body)) :username (s (:username body))}
@@ -177,7 +180,7 @@
   "The Project, if it belongs to this Researcher; otherwise a 404."
   [project-id researcher-id]
   (uuid! project-id)
-  (or (db/query-one "select * from projects where id = ? and researcher_id = ?" [project-id researcher-id])
+  (or (db/query-one "select * from projects where id = ? and researcher_id = ? and expires_at > now()" [project-id researcher-id])
       (not-found!)))
 
 (defn- researcher-and-project [{:keys [params] :as req}]
@@ -193,7 +196,8 @@
 
 (defn list-projects [req]
   (let [user (auth/require-user req "researcher")]
-    (ok {:projects (db/query "select id, name, created_at from projects where researcher_id = ? order by created_at desc" [(:id user)])})))
+    (ok {:projects (db/query "select id, name, created_at, expires_at from projects
+                              where researcher_id = ? and expires_at > now() order by created_at desc" [(:id user)])})))
 
 (defn create-project [{:keys [body] :as req}]
   (let [user (auth/require-user req "researcher")
@@ -201,8 +205,9 @@
     (cond
       error (http/json 400 {:error error})
       (not (true? (:consent body))) (http/json 400 {:error "Tick the box to confirm consent before creating the Project."})
-      :else (let [row (db/query-one "insert into projects (researcher_id, name, primer, invite_token, consent_confirmed_at)
-                                     values (?, ?, ?, ?, now()) returning id" [(:id user) name primer (new-invite-token)])]
+      :else (let [row (db/query-one (str "insert into projects (researcher_id, name, primer, invite_token, consent_confirmed_at, expires_at)
+                                          values (?, ?, ?, ?, now(), " retention/expiry-sql ") returning id")
+                                     [(:id user) name primer (new-invite-token)])]
               (ok {:redirect (str "/r/p/" (:id row))})))))
 
 (defn- invite-url [req token] (str (http/origin req (env/get-env "APP_URL")) "/invite/" token))
@@ -216,7 +221,8 @@
                           join users u on u.id = pa.user_id
                           left join grams g on g.project_id = pa.project_id and g.user_id = pa.user_id
                           where pa.project_id = ? order by pa.joined_at asc" [(:id proj)])]
-    (ok {:project {:id (:id proj) :name (:name proj) :primer (:primer proj) :invite-url (invite-url req (:invite-token proj))}
+    (ok {:project {:id (:id proj) :name (:name proj) :primer (:primer proj) :invite-url (invite-url req (:invite-token proj))
+                   :expires-at (:expires-at proj)}
          ;; A Gram's id is only shown once it's done.
          :people (mapv #(cond-> % (not= "done" (:status %)) (dissoc :gram-id)) people)})))
 
@@ -235,6 +241,13 @@
         token (new-invite-token)]
     (db/query "update projects set invite_token = ? where id = ?" [token (:id proj)])
     (ok {:invite-url (invite-url req token)})))
+
+(defn renew
+  "Restarts the Project's countdown: everything in it is now deleted 30 days from now."
+  [req]
+  (let [[_ proj] (researcher-and-project req)]
+    (ok (db/query-one (str "update projects set expires_at = " retention/expiry-sql " where id = ? returning expires_at")
+                      [(:id proj)]))))
 
 (defn- participant-user-id [{:keys [params]} proj]
   (let [user-id (:user-id params)]
@@ -307,21 +320,21 @@
 
 (defn my-projects [req]
   (let [user (auth/require-user req "interviewee")]
-    (ok {:projects (db/query "select p.id as project_id, p.name, g.status, g.updated_at
+    (ok {:projects (db/query "select p.id as project_id, p.name, p.expires_at, g.status, g.updated_at
                               from participants pa
                               join projects p on p.id = pa.project_id
                               left join grams g on g.project_id = pa.project_id and g.user_id = pa.user_id
-                              where pa.user_id = ? order by pa.joined_at desc" [(:id user)])})))
+                              where pa.user_id = ? and p.expires_at > now() order by pa.joined_at desc" [(:id user)])})))
 
 (defn- my-membership
   "The Interviewee's own place in a Project they joined; otherwise a 404."
   [project-id user-id]
   (uuid! project-id)
-  (or (db/query-one "select p.id, p.name, p.primer, pa.walkthrough_seen_at, u.display_name as researcher_name
+  (or (db/query-one "select p.id, p.name, p.primer, p.expires_at, pa.walkthrough_seen_at, u.display_name as researcher_name
                      from participants pa
                      join projects p on p.id = pa.project_id
                      join users u on u.id = p.researcher_id
-                     where pa.project_id = ? and pa.user_id = ?" [project-id user-id])
+                     where pa.project_id = ? and pa.user_id = ? and p.expires_at > now()" [project-id user-id])
       (not-found!)))
 
 (defn- interviewee-and-project [{:keys [params] :as req}]
@@ -333,7 +346,7 @@
         _ (db/query "insert into grams (project_id, user_id) values (?, ?) on conflict do nothing" [(:id m) (:id user)])
         g (db/query-one "select start_label, stickies, curve_on, pins_only, status from grams where project_id = ? and user_id = ?"
                         [(:id m) (:id user)])]
-    (ok {:project {:id (:id m) :name (:name m) :primer (:primer m)}
+    (ok {:project {:id (:id m) :name (:name m) :primer (:primer m) :expires-at (:expires-at m)}
          :researcher-name (:researcher-name m)
          :show-walkthrough (nil? (:walkthrough-seen-at m))
          :gram (update g :stickies db/stickies)})))
@@ -347,7 +360,9 @@
       (if-let [d (doc/parse-doc body)]
         (if (and (db/uuid-string? (:project-id params))
                  (db/query-one "update grams set start_label = ?, stickies = ?::jsonb, curve_on = ?, pins_only = ?, updated_at = now()
-                                where project_id = ? and user_id = ? and status = 'draft' returning id"
+                                where project_id = ? and user_id = ? and status = 'draft'
+                                  and exists (select 1 from projects p where p.id = grams.project_id and p.expires_at > now())
+                                returning id"
                                [(:start-label d) (json/write (:stickies d)) (:curve-on d) (:pins-only d)
                                 (:project-id params) (:id u)]))
           (ok {:ok true})
@@ -398,6 +413,7 @@
    [:get "/api/projects/:id" #'get-project]
    [:put "/api/projects/:id" #'update-project]
    [:post "/api/projects/:id/invite" #'replace-invite]
+   [:post "/api/projects/:id/renew" #'renew]
    [:post "/api/projects/:id/people/:user-id/reset-password" #'reset-password]
    [:delete "/api/projects/:id/people/:user-id" #'delete-participant]
    [:get "/api/projects/:id/grams" #'done-grams]

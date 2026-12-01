@@ -25,10 +25,11 @@
        (empty? projects) [:p.muted "You're not in any Projects. To join one, open the invite link your Researcher sent you."]
        :else [:div.card
               (into [:ul.plain]
-                    (for [{:keys [project-id name status]} projects]
+                    (for [{:keys [project-id name status expires-at]} projects]
                       ^{:key project-id}
-                      [:li [link {:href (str "/g/" project-id)} name] " "
-                       [:span {:class ["pill" (when (= "done" status) "done")]} (if (= "done" status) "Done" "In progress")]]))])]))
+                      [:li.row [link {:href (str "/g/" project-id)} name]
+                       [:span {:class ["pill" (when (= "done" status) "done")]} (if (= "done" status) "Done" "In progress")]
+                       [ui/expiry-badge {:expires-at expires-at}]]))])]))
 
 (defn g-gram-page [{:keys [project-id]}]
   (ui/use-title "Your Gram")

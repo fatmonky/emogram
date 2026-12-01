@@ -44,6 +44,8 @@ tests in the REPL.
 - JSON is camelCase on the wire and kebab-case keywords in Clojure (`emogram.server.json` on the
   server, `emogram.json` in the browser app). Maps keyed by Sticky id travel as `[id colour]`
   pairs so ids aren't keywordized.
+- A Project past `expires_at` must look gone: every query that reads a Project, its invite or
+  its Grams filters on `expires_at > now()`, before `emogram.server.retention` deletes it.
 - SQL uses `?` parameters. The JDBC URL sets `stringtype=unspecified`, so a uuid can be passed as
   a string.
 - Password hashes are Argon2id PHC strings shared with the first (Node) version of Emogram; the

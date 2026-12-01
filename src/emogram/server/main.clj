@@ -12,6 +12,7 @@
             [emogram.server.env :as env]
             [emogram.server.http :as http]
             [emogram.server.json :as json]
+            [emogram.server.retention :as retention]
             [ring.adapter.jetty :as jetty])
   (:import (java.io File)
            (org.eclipse.jetty.server Server))
@@ -166,10 +167,12 @@
          ;; Through the var, so re-evaluating `handle` at the REPL takes effect straight away.
          s (jetty/run-jetty #'handle {:port port :host host :join? false :send-server-version? false})]
      (reset! server s)
+     (retention/start!)
      (println (str "Emogram is running on http://localhost:" port))
      s)))
 
 (defn stop! []
+  (retention/stop!)
   (when-let [^Server s @server]
     (.stop s)
     (reset! server nil))

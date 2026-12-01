@@ -2,7 +2,8 @@
   "The front page: what Emogram is, how a Project runs, and where to start."
   (:require [emogram.client.api :as api]
             [emogram.client.router :refer [link]]
-            [emogram.client.ui :as ui]))
+            [emogram.client.ui :as ui]
+            [emogram.gram.retention :as retention]))
 
 (def repo-url "https://github.com/fatmonky/emogram")
 
@@ -44,6 +45,7 @@
 (def ^:private features
   [["Your own pace" "No live session or interviewer in the room: Interviewees come back to their Gram as often as they like."]
    ["Private by design" "Researchers see a Gram only after its Interviewee presses \"I'm done\", and only in their own Projects. Interviewees see nobody's Gram but their own."]
+   [(str "Deleted after " retention/days " days") (str "Each Project, with every Gram in it, deletes itself " retention/days " days after it's created. Everyone sees the countdown; the Researcher can restart it.")]
    ["Export anything" "Any Gram or the Overlay as PNG, JPG, SVG or PDF, with a version that replaces names with \"Interviewee 1, 2…\" for sharing with a client."]
    ["Colour the Stickies" "Researchers can colour individual Stickies to code themes as they read."]
    ["Run it yourself" "One Docker image (or one Java jar) plus Postgres, with nightly backups. Your data stays on your own server."]])
