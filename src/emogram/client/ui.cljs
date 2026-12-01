@@ -28,7 +28,7 @@
         (when (and (= "researcher" (:role user)) (not (:must-change-password user)))
           [link {:href "/r" :class "btn quiet small"
                  :aria-current (when (= :r-home (:page @router/route)) "page")} "Your Projects"])
-        [link {:href "/account/password" :class "btn quiet small"} "Password"]
+        [link {:href "/account/password" :class "btn quiet small"} "Account"]
         [:button.btn.small {:disabled pending
                             :on-click (fn []
                                         (set-pending true)
@@ -58,16 +58,6 @@
   [:<>
    [top-bar]
    (into [:main {:class (if narrow "page narrow" "page")}] children)])
-
-(defn laptop-only
-  "Interviewees fill in their Gram on a laptop or desktop only."
-  [& children]
-  [:<>
-   [:div.laptop-block.page.narrow {:style {:padding-top 24}}
-    [:div.card
-     [:h2 "Please use a laptop or desktop"]
-     [:p "Emogram needs a bigger screen so you have room to place and read your Stickies. Open this page on a laptop or desktop computer to carry on."]]]
-   (into [:div.laptop-only] children)])
 
 (defn small-screen-note []
   [:p.small-screen-note.notice.warn

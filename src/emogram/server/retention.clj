@@ -2,7 +2,10 @@
   "Deletes expired Projects: the Project, its invite link, every Gram and membership in it,
   and the accounts of Interviewees who were in no other Project. Runs every few minutes while
   the server is up, and as `java -jar emogram.jar delete-expired`. Expired Projects are
-  already hidden from every page before this runs (see emogram.server.api)."
+  already hidden from every page before this runs (see emogram.server.api).
+
+  Also deletes an account when its owner asks: an Interviewee's with their Grams, or a
+  Researcher's with all their Projects, deleted the same way as expired ones."
   (:require [emogram.gram.retention :as retention]
             [emogram.server.db :as db])
   (:import (java.util.concurrent Executors ScheduledExecutorService ThreadFactory TimeUnit)))
@@ -10,6 +13,17 @@
 (def expiry-sql
   "SQL for a Project's expiry time, `retention/days` from now."
   (str "now() + interval '" retention/days " days'"))
+
+(defn- placeholders [xs] (str "(" (apply str (interpose "," (repeat (count xs) "?"))) ")"))
+
+(defn- delete-lone-interviewees!
+  "Deletes the accounts of these Interviewees who are no longer in any Project. Returns how many."
+  [tx user-ids]
+  (if (empty? user-ids)
+    0
+    (count (db/query tx (str "delete from users u where u.role = 'interviewee' and u.id in " (placeholders user-ids)
+                             " and not exists (select 1 from participants p where p.user_id = u.id) returning u.id")
+                     user-ids))))
 
 (defn delete-expired!
   "Deletes every expired Project and what belongs only to it. Returns {:projects :accounts},
@@ -20,17 +34,27 @@
      (let [expired (mapv :id (db/query tx "select id from projects where expires_at <= now() for update" []))]
        (if (empty? expired)
          {:projects 0 :accounts 0}
-         (let [in (str "(" (apply str (interpose "," (repeat (count expired) "?"))) ")")
+         (let [in (placeholders expired)
                people (mapv :user-id (db/query tx (str "select distinct user_id from participants where project_id in " in) expired))]
            ;; Grams and memberships go with the Project (on delete cascade).
            (db/query tx (str "delete from projects where id in " in) expired)
-           (let [accounts (if (empty? people)
-                            []
-                            (db/query tx (str "delete from users u where u.role = 'interviewee' and u.id in ("
-                                              (apply str (interpose "," (repeat (count people) "?")))
-                                              ") and not exists (select 1 from participants p where p.user_id = u.id) returning u.id")
-                                      people))]
-             {:projects (count expired) :accounts (count accounts)})))))))
+           {:projects (count expired) :accounts (delete-lone-interviewees! tx people)}))))))
+
+(defn delete-account!
+  "Deletes an account. An Interviewee's Grams and memberships go with it. A Researcher's
+  Projects go too, with the accounts of their Interviewees who were in no other Project.
+  Returns {:projects :accounts} (the Projects and other accounts deleted), or nil if there's
+  no such account."
+  [user-id]
+  (db/transaction
+   (fn [tx]
+     (when (db/query-one tx "select id from users where id = ? for update" [user-id])
+       (let [projects (db/query tx "select id from projects where researcher_id = ?" [user-id])
+             people (mapv :user-id (db/query tx "select distinct pa.user_id from participants pa
+                                                 join projects p on p.id = pa.project_id where p.researcher_id = ?" [user-id]))]
+         ;; Their Grams, memberships, sessions and Projects (with everything in them) go too (on delete cascade).
+         (db/query tx "delete from users where id = ?" [user-id])
+         {:projects (count projects) :accounts (delete-lone-interviewees! tx people)})))))
 
 (defonce ^:private scheduler (atom nil))
 

@@ -198,10 +198,12 @@
 
      (when editable
        [:p.hint.small.muted
-        [:strong "Click"] " an empty spot to add a Sticky. " [:strong "Drag the pin"] " to change when and how you felt. "
+        [:strong "Click or tap"] " an empty spot to add a Sticky. " [:strong "Drag the pin"] " to change when and how you felt. "
         [:strong "Drag the note"] " to move it out of the way. Drag its corner to resize. Higher means happier."])
 
-     [board (assoc doc :edit edit :draw-key draw-key :label "Your Gram" :to-chart-ref to-chart-ref)]
+     [:p.rotate-hint.notice.small "On a phone, turn it sideways to see your whole Gram."]
+     [:div.board-scroll
+      [board (assoc doc :edit edit :draw-key draw-key :label "Your Gram" :to-chart-ref to-chart-ref)]]
 
      [field {:class "field start-field" :label "Where your journey starts" :hint "This labels the left edge of your Gram. The right edge is now."}
       [:input {:value (:start-label doc) :max-length 200 :disabled (not editable)

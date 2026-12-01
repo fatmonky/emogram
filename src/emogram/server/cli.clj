@@ -8,6 +8,10 @@
         Creates a Researcher with a temporary password, which they change when they first
         sign in. (Researchers can also sign up at /sign-up unless RESEARCHER_SIGNUP=off;
         Interviewees join by invite link.)
+    delete-researcher <username>
+        Deletes a Researcher's account and every Project they run, with its Grams and the
+        accounts of Interviewees in no other Project. Researchers can also do this themselves
+        from their Account page.
     delete-expired
         Deletes every expired Project now. The server also does this every 10 minutes.
     new-migration <name>
@@ -57,6 +61,16 @@
                       (str msg ". Run the migrations first (npm run db:migrate).")
                       :else msg)))))))))
 
+(defn- run-delete-researcher [raw-username]
+  (let [username (auth/normalise-username raw-username)
+        row (when username (db/query-one "select id from users where username = ? and role = 'researcher'" [username]))]
+    (cond
+      (not username) (fail "Usage: npm run researcher:delete -- <username>")
+      (not row) (fail (str "There's no Researcher with the username \"" username "\"."))
+      :else (let [{:keys [projects accounts]} (retention/delete-account! (:id row))]
+              (println (str "Deleted Researcher \"" username "\", " projects " Project(s) and " accounts " Interviewee account(s)."))
+              0))))
+
 (defn run
   "Runs a command from the command line and returns the exit code."
   [args]
@@ -68,9 +82,10 @@
         "delete-expired" (let [{:keys [projects accounts]} (retention/delete-expired!)]
                            (println (str "Deleted " projects " expired Project(s) and " accounts " Interviewee account(s)."))
                            0)
+        "delete-researcher" (run-delete-researcher (first more))
         "create-researcher" (apply run-create-researcher (take 2 (concat more [nil nil])))
         "new-migration" (if-let [n (first more)]
                           (do (println "Created" (migrate/new-migration! (migrations-dir) n)) 0)
                           (fail "Usage: npm run db:new-migration -- <name>"))
-        (fail "Commands: migrate | create-researcher <username> \"<Display name>\" | delete-expired | new-migration <name>"))
+        (fail "Commands: migrate | create-researcher <username> \"<Display name>\" | delete-researcher <username> | delete-expired | new-migration <name>"))
       (finally (db/close!)))))

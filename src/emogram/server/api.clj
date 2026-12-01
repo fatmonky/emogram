@@ -102,6 +102,17 @@
             (auth/end-all-sessions (:id user))
             (with-cookie (ok {:redirect (auth/home-for user)}) (auth/start-session (:id user))))))))
 
+(defn delete-account
+  "Deletes the signed-in person's account, once they've given their password: an Interviewee's
+  Grams, or a Researcher's Projects. Exports already made aren't affected."
+  [{:keys [body] :as req}]
+  (let [user (auth/require-user req)
+        row (db/query-one "select password_hash from users where id = ?" [(:id user)])]
+    (if-not (auth/verify-password (:password-hash row) (s (:password body)))
+      (http/json 400 {:error "That password isn't right."})
+      (do (retention/delete-account! (:id user))
+          (with-cookie (ok {:redirect "/?deleted=1"}) (auth/clear-cookie))))))
+
 ;; ---------- Invite ----------
 
 (defn- invite-by-token [token]
@@ -402,6 +413,7 @@
    [:post "/api/sign-up" #'sign-up]
    [:post "/api/sign-out" #'sign-out]
    [:post "/api/account/password" #'change-password]
+   [:delete "/api/account" #'delete-account]
 
    [:get "/api/invite/:token" #'invite]
    [:post "/api/invite/:token/new" #'join-new]

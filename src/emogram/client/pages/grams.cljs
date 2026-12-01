@@ -38,7 +38,7 @@
      (cond
        loading [ui/loading]
        (:error load) [ui/load-error load]
-       :else [ui/laptop-only ^{:key project-id} [editor data]])]))
+       :else ^{:key project-id} [editor data])]))
 
 (defn r-overlay-page [{:keys [project-id]}]
   (ui/use-title "Overlay")
