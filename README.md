@@ -130,8 +130,8 @@ The server is Clojure (`deps.edn`); the browser app is ClojureScript, compiled b
 | Who | Page |
 | --- | --- |
 | Researcher | `/r` Projects · `/r/p/:id` invite link, Interviewees, Primer · `/r/p/:id/overlay` · `/r/p/:id/gram/:gramId` |
-| Interviewee | `/invite/:token` join · `/g/:projectId` their Gram (laptop or desktop only) |
-| Everyone | `/` front page · `/sign-in` · `/sign-up` new Researcher · `/account/password` |
+| Interviewee | `/invite/:token` join · `/g/:projectId` their Gram (on a phone held upright, the chart scrolls sideways) |
+| Everyone | `/` front page · `/sign-in` · `/sign-up` new Researcher · `/account/password` password, and deleting your account |
 
 ## Running with Docker
 
@@ -292,6 +292,21 @@ at any time. Interviewees see the date before they join, and at the top of their
 An expired Project disappears from every page at once. The server deletes it within 10
 minutes (`src/emogram/server/retention.clj`), or straight away with
 `java -jar emogram.jar delete-expired`. The 30 days are set in `src/emogram/gram/retention.cljc`.
+
+## Deleting an account
+
+Anyone can delete their own account from the Account page, after entering their password.
+For an Interviewee, that deletes their Gram in every Project they joined. For a Researcher, it
+deletes every Project they run, as if it had expired, and the accounts of Interviewees who
+are in no other Project. Whoever runs the server can do the same for a Researcher who can't
+sign in:
+
+```sh
+java -jar emogram.jar delete-researcher <username>   # or: npm run researcher:delete -- <username>
+```
+
+On the Droplet, run it in the app container:
+`docker compose -f compose.yaml -f compose.prod.yaml exec app java -jar emogram.jar delete-researcher <username>`.
 
 ## Deploying without Docker
 

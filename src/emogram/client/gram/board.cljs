@@ -213,7 +213,7 @@
         (when (and curve-on (not curve) (< (count stickies) 2))
           [:text.msg {:x (/ (+ (:l g) (:r g)) 2) :y (+ (:t g) 24) :text-anchor "middle"} "Add at least two Stickies to draw a curve"])
         (when (and (empty? stickies) edit)
-          [:text.msg {:x (/ (+ (:l g) (:r g)) 2) :y (- (geo/y g 0) 16) :text-anchor "middle"} "Click anywhere to add your first Sticky"])
+          [:text.msg {:x (/ (+ (:l g) (:r g)) 2) :y (- (geo/y g 0) 16) :text-anchor "middle"} "Click or tap anywhere to add your first Sticky"])
         (for [s ordered
               :when (shown? s)
               :let [r (geo/box-rect s) end (geo/connector-end r)]

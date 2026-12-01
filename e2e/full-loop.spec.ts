@@ -145,15 +145,6 @@ test("Researcher sets up a Project, an Interviewee fills in a Gram, the Research
   await r.screenshot({ path: `${shots}/7-researcher-gram.png`, fullPage: true });
 });
 
-test("Interviewees on a phone-sized screen are asked to use a laptop", async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
-  const p = await ctx.newPage();
-  await signIn(p, I.username, I.password);
-  await expect(p.getByRole("heading", { name: "Please use a laptop or desktop" })).toBeVisible();
-  await expect(p.getByRole("group", { name: "Your Gram" })).toBeHidden();
-  await p.screenshot({ path: `${shots}/8-phone-block.png` });
-});
-
 test("Someone else's Gram and Project can't be reached", async ({ browser }) => {
   const ctx = await browser.newContext();
   const p = await ctx.newPage();

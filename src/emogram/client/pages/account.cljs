@@ -71,8 +71,23 @@
         [:p.small.muted "Joining a Project as an Interviewee? Use the invite link instead. Already have an account? "
          [link {:href "/sign-in"} "Sign in"]]])]))
 
+(defn- delete-account-card [researcher]
+  (let [{:keys [error pending on-submit]} (use-form :delete "/api/account")]
+    [:div.card
+     [:h2 "Delete your account"]
+     [:details.leave
+      [:summary.small.muted (if researcher "Delete my account and all my Projects" "Delete my account and my Grams")]
+      [:form.stack.small {:on-submit on-submit :style {:margin-top 8}}
+       (if researcher
+         [:p "This deletes your account and every Project you run, with all of its Grams. Interviewees who aren't in another Project lose their accounts too. It can't be undone. Exports you've already made aren't affected."]
+         [:p "This deletes your account, and your Gram in every Project you've joined. It can't be undone. Copies your Researchers have already exported aren't affected."])
+       [field {:label "Your password, to confirm"}
+        [:input {:name "password" :type "password" :auto-complete "current-password" :required true}]]
+       [ui/error-text error]
+       [:div [:button.btn.danger.small {:disabled pending} (if pending "Deleting…" "Delete my account")]]]]]))
+
 (defn password-page []
-  (ui/use-title "Password")
+  (ui/use-title "Account")
   (let [{:keys [user]} @api/session
         temporary (:must-change-password user)
         {:keys [error pending on-submit]} (use-form :post "/api/account/password")]
@@ -90,7 +105,9 @@
          [field {:label "New password again"}
           [:input {:name "confirm" :type "password" :auto-complete "new-password" :required true}]]
          [ui/error-text error]
-         [:button.btn.primary {:disabled pending} (if pending "Saving…" "Save new password")]]])]))
+         [:button.btn.primary {:disabled pending} (if pending "Saving…" "Save new password")]]])
+     (when (and user (not temporary))
+       [delete-account-card (= "researcher" (:role user))])]))
 
 (defn- consent-box [points]
   [:div.stack
@@ -150,7 +167,7 @@
            [:p.small.muted researcher-name " has invited you to"]
            [:h1 project-name]
            [:p "You'll make an emotional seismogram, a Gram: a chart of how you felt over time, with a note for each moment that stood out. Take your time. It saves as you go, so you can come back to it."]
-           [:p.notice "You'll need a laptop or desktop computer to fill in your Gram."]]
+           [:p.notice "A laptop gives you the most room, but a phone works too."]]
           (cond
             (= "researcher" (:role user))
             [:div.card [:p "You're signed in as a Researcher. Sign out first to join as an Interviewee."]]

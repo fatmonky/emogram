@@ -13,7 +13,8 @@
     "lint": "clj-kondo --lint src test dev build.clj scripts/eval .claude/hooks",
     "db:migrate": "clojure -M -m emogram.server.main migrate",
     "db:new-migration": "clojure -M -m emogram.server.main new-migration",
-    "researcher:create": "clojure -M -m emogram.server.main create-researcher"
+    "researcher:create": "clojure -M -m emogram.server.main create-researcher",
+    "researcher:delete": "clojure -M -m emogram.server.main delete-researcher"
   },
   "devDependencies": {
     "@fontsource/bricolage-grotesque": "^5.3.0",

@@ -50,15 +50,17 @@
    ["Colour the Stickies" "Researchers can colour individual Stickies to code themes as they read."]
    ["Run it yourself" "One Docker image (or one Java jar) plus Postgres, with nightly backups. Your data stays on your own server."]])
 
-(defn home-page []
+(defn home-page [{:keys [query]}]
   (ui/use-title nil)
   [ui/page {}
+   (when (= "1" (:deleted query))
+     [:p.notice {:role "status"} "Your account has been deleted."])
    [:section.hero
     [:div.stack
      [:p.eyebrow "Emotional seismograms"]
      [:h1.hero-title "See how a whole group felt, moment by moment"]
      [:p.lede "Emogram asks each person to chart how they felt over time: a note for every moment that stood out, placed as high or as low as it felt. Lay everyone's charts together and the shared highs and lows stand out."]
-     [:p.muted "Made for researchers studying experiences like starting a new job, a programme or a service journey. Interviewees fill in their Gram at their own pace, on a laptop."]
+     [:p.muted "Made for researchers studying experiences like starting a new job, a programme or a service journey. Interviewees fill in their Gram at their own pace, on a laptop or a phone."]
      [start-buttons]
      [:p.small.muted "Joining a Project? Open the invite link your Researcher sent you."]]
     [:figure.hero-shot
