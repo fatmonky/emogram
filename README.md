@@ -57,7 +57,7 @@ You need Node 24, Java 21 or later (Java 25 is what we use), the [Clojure CLI](h
 [Babashka](https://babashka.org) (`bb`, for `scripts/eval` and the Claude Code hooks) and Postgres.
 
 ```sh
-npm install
+npm install                         # a warning that install scripts were skipped is fine
 cp .env.example .env.local          # then point DATABASE_URL at your database
 createdb emogram_dev && createdb emogram_test
 npm run build                       # browser app, and the server as target/emogram.jar
@@ -98,6 +98,7 @@ describes the REPL-first way of working that Claude follows.
 ## Checks
 
 ```sh
+npx playwright install chromium     # once, before the first end-to-end run
 npm test            # unit tests: curve, overlap areas, Gram checks, export; then the server's
 npm run test:e2e    # builds, then the whole loop in a real browser, against emogram_test
 npm run lint        # clj-kondo
