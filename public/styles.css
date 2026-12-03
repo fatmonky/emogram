@@ -203,7 +203,6 @@ fieldset.fmt legend { font-size: 14px; font-weight: 600; padding: 0; margin-bott
 .primer p { max-width: 80ch; }
 .primer.closed { padding-top: 4px; padding-bottom: 4px; }
 .toolbar { gap: 8px 10px; }
-.confirm { background: var(--ink-soft); border-radius: 8px; padding: 4px 4px 4px 10px; }
 .source { background: var(--paper); color: var(--paper-ink); border: 1px solid var(--paper-edge); border-radius: 3px; padding: 8px 14px;
   font-weight: 600; cursor: grab; touch-action: none; user-select: none; box-shadow: 2px 3px 0 var(--paper-edge); }
 .source:active { cursor: grabbing; }
@@ -236,7 +235,11 @@ dialog.walkthrough::backdrop { background: rgba(10, 12, 20, 0.55); }
 .person[aria-pressed="false"] .sw { background: transparent; box-shadow: inset 0 0 0 2px var(--c); }
 .ov-panel .who { border-top: 1px solid var(--grid); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .colour-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 36px; }
-.swatch-row { display: inline-flex; gap: 6px; }
+.swatch-row { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.person-name { min-width: 8em; }
+.person-swatch { width: 28px; height: 28px; padding: 0; border-radius: 50%; background: var(--c); border: 2px solid var(--surface); cursor: pointer; }
+.person-swatch[aria-checked="true"] { outline: 2px solid var(--fg); outline-offset: 1px; }
+.person-swatch:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .swatch-btn { width: 30px; height: 24px; padding: 0; cursor: pointer; background: var(--paper); border: 1px solid var(--paper-edge);
   box-shadow: 2px 2px 0 var(--paper-edge); border-radius: 2px; }
 .swatch-btn[aria-checked="true"] { outline: 2px solid var(--fg); outline-offset: 2px; }

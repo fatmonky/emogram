@@ -5,6 +5,7 @@
   gone everywhere, before emogram.server.retention deletes it."
   (:require [clojure.string :as str]
             [emogram.gram.doc :as doc]
+            [emogram.gram.palette :as palette]
             [emogram.gram.sticky-colors :as colors]
             [emogram.server.auth :as auth]
             [emogram.server.db :as db]
@@ -128,9 +129,9 @@
      ;; One join at a time per Project, so colours are handed out in order.
      (db/query tx "select id from projects where id = ? for update" [project-id])
      (when (empty? (db/query tx "select id from participants where project_id = ? and user_id = ?" [project-id user-id]))
-       (let [{:keys [n]} (db/query-one tx "select count(*)::int as n from participants where project_id = ?" [project-id])]
+       (let [taken (map :color-index (db/query tx "select color_index from participants where project_id = ?" [project-id]))]
          (db/query tx "insert into participants (project_id, user_id, color_index, consented_at) values (?, ?, ?, now())"
-                   [project-id user-id n])
+                   [project-id user-id (palette/free-index taken)])
          (db/query tx "insert into grams (project_id, user_id) values (?, ?) on conflict do nothing" [project-id user-id]))))))
 
 (defn invite [{:keys [params]}]
@@ -308,6 +309,21 @@
                                   (update :sticky-colors #(vec (db/sticky-colors %)))))
                       rows)})))
 
+(defn set-person-color
+  "Chooses an Interviewee's colour in this Project, from the Overlay's palette."
+  [{:keys [body] :as req}]
+  (let [[_ proj] (researcher-and-project req)
+        index (:color-index body)]
+    (cond
+      (not (and (int? index) (< -1 index (count palette/interviewee-colors))))
+      (http/json 400 {:error "That colour can't be used."})
+
+      (db/query-one "update participants set color_index = ? where project_id = ? and user_id = ? returning user_id"
+                    [index (:id proj) (participant-user-id req proj)])
+      (ok {:ok true})
+
+      :else (http/json 404 {:error "That person isn't in this Project."}))))
+
 (defn set-sticky-color
   "Colours one Sticky on a Gram, as the Researcher reads it. Yellow clears the colour.
   Only the colour map changes; the Interviewee's Stickies are never written here."
@@ -428,6 +444,7 @@
    [:post "/api/projects/:id/renew" #'renew]
    [:post "/api/projects/:id/people/:user-id/reset-password" #'reset-password]
    [:delete "/api/projects/:id/people/:user-id" #'delete-participant]
+   [:put "/api/projects/:id/people/:user-id/color" #'set-person-color]
    [:get "/api/projects/:id/grams" #'done-grams]
    [:put "/api/projects/:id/grams/:gram-id/colors/:sticky-id" #'set-sticky-color]
 
