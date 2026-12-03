@@ -58,7 +58,30 @@ test("An Interviewee fills in their Gram on a phone", async ({ browser }) => {
   await expect(i.getByRole("status").filter({ hasText: "All changes saved" })).toBeVisible();
   await i.screenshot({ path: `${shots}/8-phone-gram.png` });
   await i.reload();
-  await expect(i.locator("[data-sticky]", { hasText: "Lovely first week" })).toBeVisible();
+  const note = i.locator("[data-sticky]", { hasText: "Lovely first week" });
+  await expect(note).toBeVisible();
+
+  // The Primer folds away, so it doesn't cover the chart
+  const primer = i.locator(".primer");
+  await primer.getByRole("button", { name: "Hide" }).click();
+  await expect(primer.getByText("Think about")).toHaveCount(0);
+  await primer.getByRole("button", { name: "Show Primer" }).click();
+  await expect(primer.locator("p")).toBeVisible();
+
+  // A hidden note still goes into the export, and one button brings hidden notes back
+  await note.click();
+  await i.getByRole("button", { name: "Hide", exact: true }).last().click();
+  await expect(note).toBeHidden();
+  await i.getByRole("button", { name: "Export" }).click();
+  await i.getByRole("radio", { name: "SVG" }).check();
+  const dl = i.waitForEvent("download");
+  await i.getByRole("button", { name: "Save file" }).click();
+  const fs = await import("node:fs/promises");
+  expect(await fs.readFile((await (await dl).path())!, "utf8")).toContain("Lovely");
+  await i.getByRole("button", { name: "Close" }).click();
+  await i.getByRole("button", { name: "Show hidden notes (1)" }).click();
+  await expect(note).toBeVisible();
+  await expect(i.getByRole("button", { name: /Show hidden notes/ })).toHaveCount(0);
 });
 
 test("A Researcher deletes their account, with their Projects and Interviewees", async ({ browser }) => {

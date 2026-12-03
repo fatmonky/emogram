@@ -127,7 +127,7 @@
        [:p.small.muted.mono {:style {:overflow-wrap "anywhere"}} filename]
        [:button.btn.primary {:type "button" :disabled busy :on-click save} "Save file"]
        [:p.small {:role "status"} status]
-       [:p.small.muted "Exports match the screen: hidden notes stay hidden, and the curve appears only once it's drawn. A PDF is pictures on A4 pages. Very long notes are cut off with \"…\"."]]]]))
+       [:p.small.muted "Exports show every note, including hidden ones, and the curve only once it's drawn. A PDF is pictures on A4 pages. Very long notes are cut off with \"…\"."]]]]))
 
 (defn export-button
   "Opens the Export dialog. Each item is {:key :label :anon-allowed :file-base (fn [anon])

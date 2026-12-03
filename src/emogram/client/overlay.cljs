@@ -95,7 +95,7 @@
 
 (defn- export-highlights
   "Each highlighted area for the export, numbered in order: who is there and the Stickies they
-  left near it. Notes their Interviewee hid, or a Gram showing pins only, stay out."
+  left near it, including notes they hid. A Gram showing pins only lists no notes."
   [shown-regions visible colors anon]
   (vec (map-indexed
         (fn [i reg]
@@ -110,7 +110,7 @@
                         :notes (if (:pins-only p)
                                  []
                                  (for [s (sort-by :u (regions/pins-near reg (:stickies p)))
-                                       :when (and (not (:hidden s)) (not (str/blank? (:text s))))]
+                                       :when (not (str/blank? (:text s)))]
                                    {:text (:text s) :color (get-in colors [(:gram-id p) (:id s)])}))})}))
         shown-regions)))
 

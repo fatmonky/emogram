@@ -9,6 +9,7 @@
             [emogram.client.ui :as ui :refer [field]]
             [emogram.gram.doc :refer [max-stickies]]
             [emogram.gram.geometry :as geo]
+            [clojure.string :as str]
             [promesa.core :as p]))
 
 (defn- new-id [] (subs (str (random-uuid)) 0 36))
@@ -114,6 +115,7 @@
         [showing-walkthrough set-walkthrough] (react/useState show-walkthrough)
         [confirm-done set-confirm-done] (react/useState false)
         [pending set-pending] (react/useState false)
+        [primer-open set-primer-open] (react/useState true)
         to-chart-ref (react/useRef nil)
         [save flush] (use-autosave project-id doc)
         editable (= "draft" status)
@@ -142,6 +144,8 @@
                                  (let [size (size-to-fit (:text s) s {:max-w (min 560 (- (:W geo/chart) 8))
                                                                       :max-h (min 460 (- (:H geo/chart) 8))} scale)]
                                    (update-one id #(merge % size)))))})
+        hidden-count (count (filter #(and (:hidden %) (not (str/blank? (:text %)))) stickies))
+        show-hidden (fn [] (set-stickies (fn [all] (map #(assoc % :hidden false) all))))
         add-next #(create (min 1 (+ (reduce max -0.12 (map :u stickies)) 0.12)) 0)
         finish (fn []
                  (set-selected-id nil)
@@ -163,12 +167,16 @@
                                    (merge {:kind :gram :title "My Gram"
                                            :subtitle (str project-name " · Starts: \"" (if (seq (:start-label doc)) (:start-label doc) "—") "\"")
                                            :anon false :exported-on (ui/today) :primer primer :color "#2346a8"}
-                                          doc))}]}]]
+                                          ;; Hiding only tidies the screen; an export shows every note.
+                                          (update doc :stickies (fn [all] (mapv #(assoc % :hidden false) all)))))}]}]]
     [:div.stack.editor
-     [:div.primer
+     [:div {:class ["primer" (when-not primer-open "closed")]}
       [:div.row [:span.eyebrow (str "Primer · " project-name)] [:span.spacer]
-       [ui/expiry-badge {:expires-at (:expires-at project) :subject "This Project and your Gram are deleted"}]]
-      [:p primer]]
+       (when primer-open
+         [ui/expiry-badge {:expires-at (:expires-at project) :subject "This Project and your Gram are deleted"}])
+       [:button.btn.quiet.small {:type "button" :aria-expanded primer-open :on-click #(set-primer-open not)}
+        (if primer-open "Hide" "Show Primer")]]
+      (when primer-open [:p primer])]
 
      (if (= "done" status)
        [:div.notice.row
@@ -183,6 +191,8 @@
            [:span.small.muted "The curve updates as you go."]
            [:button.btn.quiet.small {:on-click #(set-doc (fn [d] (assoc d :curve-on false)))} "Remove curve"]]
           [:button.btn.primary {:on-click (fn [] (set-doc #(assoc % :curve-on true)) (set-draw-key inc))} "Draw my curve"])
+        (when (pos? hidden-count)
+          [:button.btn {:on-click show-hidden} (str "Show hidden notes (" hidden-count ")")])
         [:button.btn {:aria-pressed (boolean (:pins-only doc)) :on-click #(set-doc (fn [d] (update d :pins-only not)))} "Pins only"]
         [:span.spacer]
         [:span {:class ["small" (if (= save :error) "error" "muted")] :role "status"}
