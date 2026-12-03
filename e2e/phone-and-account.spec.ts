@@ -80,7 +80,10 @@ test("An Interviewee fills in their Gram on a phone", async ({ browser }) => {
 
   // The Primer folds away, so it doesn't cover the chart
   const primer = i.locator(".primer");
-  await primer.getByRole("button", { name: "Hide" }).click();
+  await i.evaluate(() => window.scrollTo(0, 0));
+  await i.screenshot({ path: `${shots}/9-phone-primer-open.png` });
+  await primer.getByRole("button", { name: "Hide Primer" }).click();
+  await i.screenshot({ path: `${shots}/9b-phone-primer-closed.png` });
   await expect(primer.getByText("Think about")).toHaveCount(0);
   await primer.getByRole("button", { name: "Show Primer" }).click();
   await expect(primer.locator("p")).toBeVisible();

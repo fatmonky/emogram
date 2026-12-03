@@ -201,7 +201,10 @@ fieldset.fmt legend { font-size: 14px; font-weight: 600; padding: 0; margin-bott
 .primer { position: sticky; top: 0; z-index: 1200; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--ink);
   border-radius: 8px; padding: 10px 14px; box-shadow: 0 6px 16px -12px rgba(0, 0, 0, 0.4); display: flex; flex-direction: column; gap: 2px; }
 .primer p { max-width: 80ch; }
-.primer.closed { padding-top: 4px; padding-bottom: 4px; }
+.primer.closed { padding-top: 6px; padding-bottom: 6px; }
+.primer-head { flex-wrap: nowrap; align-items: center; }
+.primer-toggle { flex: none; gap: 6px; background: var(--ink-soft); border-color: var(--ink); color: var(--fg); }
+.primer-toggle .chev { flex: none; }
 .toolbar { gap: 8px 10px; }
 .source { background: var(--paper); color: var(--paper-ink); border: 1px solid var(--paper-edge); border-radius: 3px; padding: 8px 14px;
   font-weight: 600; cursor: grab; touch-action: none; user-select: none; box-shadow: 2px 3px 0 var(--paper-edge); }
