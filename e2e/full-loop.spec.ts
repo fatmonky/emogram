@@ -92,7 +92,6 @@ test("Researcher sets up a Project, an Interviewee fills in a Gram, the Research
   await expect(r.getByText("No completed Grams yet")).toBeVisible();
 
   await i.getByRole("button", { name: "I'm done" }).click();
-  await i.getByRole("button", { name: "Yes, I'm done" }).click();
   await expect(i.getByText("can now see your Gram")).toBeVisible();
 
   // Export from the Interviewee side
@@ -121,6 +120,15 @@ test("Researcher sets up a Project, an Interviewee fills in a Gram, the Research
   expect((await pdf).suggestedFilename()).toMatch(/^emogram-overlay-names-removed-.*\.pdf$/);
   await r.screenshot({ path: `${shots}/6-overlay-export.png` });
   await r.getByRole("button", { name: "Close" }).click();
+
+  // The Researcher chooses each person's colour, and it's kept
+  await r.getByText("Change colours").click();
+  const alexColours = r.getByRole("radiogroup", { name: "Colour for Alex Tan" });
+  await alexColours.getByRole("radio", { name: "Colour 5" }).click();
+  await expect(r.getByRole("button", { name: "Alex Tan", exact: true })).toHaveAttribute("style", /#d9467a/);
+  await r.reload();
+  await r.getByText("Change colours").click();
+  await expect(alexColours.getByRole("radio", { name: "Colour 5" })).toHaveAttribute("aria-checked", "true");
 
   await r.goto(r.url().replace(/\/overlay$/, ""));
   await r.getByRole("link", { name: "Done · view" }).click();

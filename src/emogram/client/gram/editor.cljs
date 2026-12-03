@@ -113,7 +113,6 @@
         [selected-id set-selected-id] (react/useState nil)
         [draw-key set-draw-key] (react/useState 0)
         [showing-walkthrough set-walkthrough] (react/useState show-walkthrough)
-        [confirm-done set-confirm-done] (react/useState false)
         [pending set-pending] (react/useState false)
         [primer-open set-primer-open] (react/useState true)
         to-chart-ref (react/useRef nil)
@@ -154,7 +153,7 @@
                      (set-pending true)
                      (p/let [{:keys [ok]} (api/send! :post (str "/api/my/projects/" project-id "/done"))]
                        (set-pending false)
-                       (when ok (set-status "done") (set-confirm-done false))))))
+                       (when ok (set-status "done"))))))
         reopen (fn []
                  (set-pending true)
                  (p/let [{:keys [ok]} (api/send! :post (str "/api/my/projects/" project-id "/reopen"))]
@@ -199,12 +198,7 @@
          (case save :saved "All changes saved" :error "Couldn't save. Retrying…" "Saving…")]
         [:button.btn.quiet {:on-click #(set-walkthrough true)} "How it works"]
         export
-        (if confirm-done
-          [:span.row.small.confirm
-           (str researcher-name " will see your Gram with your name.")
-           [:button.btn.small.primary {:disabled pending :on-click finish} "Yes, I'm done"]
-           [:button.btn.small.quiet {:on-click #(set-confirm-done false)} "Not yet"]]
-          [:button.btn.primary {:on-click #(set-confirm-done true)} "I'm done"])])
+        [:button.btn.primary {:disabled pending :on-click finish} (if pending "Finishing…" "I'm done")]])
 
      (when editable
        [:p.hint.small.muted

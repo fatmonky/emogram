@@ -22,6 +22,13 @@
       "when": 1796046644386,
       "tag": "0002_project_expiry",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796291063901,
+      "tag": "0003_distinct_colours",
+      "breakpoints": true
     }
   ]
 }

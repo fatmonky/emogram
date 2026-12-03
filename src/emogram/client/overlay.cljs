@@ -4,15 +4,17 @@
   that one Sticky."
   (:require ["react" :as react]
             [clojure.string :as str]
+            [emogram.client.api :as api]
             [emogram.client.export :refer [export-button]]
             [emogram.client.gram.view :refer [color-picker use-sticky-colors]]
             [emogram.client.router :refer [link]]
             [emogram.client.ui :as ui]
             [emogram.gram.curve :refer [curve-path make-curve]]
             [emogram.gram.geometry :as geo]
-            [emogram.gram.palette :refer [color-for]]
+            [emogram.gram.palette :refer [color-for interviewee-colors]]
             [emogram.gram.regions :as regions]
-            [emogram.gram.sticky-colors :as colors]))
+            [emogram.gram.sticky-colors :as colors]
+            [promesa.core :as p]))
 
 (def ^:private g geo/chart-geom)
 (def ^:private W (:W geo/chart))
@@ -116,11 +118,21 @@
 
 (defn overlay [{:keys [project grams]}]
   (let [{project-id :id project-name :name primer :primer} project
-        people (react/useMemo (fn [] (vec (map-indexed (fn [i gr] (assoc gr :color (color-for (:color-index gr))
-                                                                          :anon-name (str "Interviewee " (inc i))
-                                                                          :curve (make-curve (:stickies gr))))
-                                                       grams)))
-                              #js [grams])
+        base (react/useMemo (fn [] (vec (map-indexed (fn [i gr] (assoc gr :anon-name (str "Interviewee " (inc i))
+                                                                        :curve (make-curve (:stickies gr))))
+                                                     grams)))
+                            #js [grams])
+        ;; Each person's colour, as the Researcher chose it on this page since it loaded.
+        [chosen set-chosen] (react/useState {})
+        [person-error set-person-error] (react/useState nil)
+        people (mapv #(let [i (get chosen (:user-id %) (:color-index %))] (assoc % :color-index i :color (color-for i))) base)
+        recolour-person (fn [user-id before i]
+                          (set-chosen #(assoc % user-id i))
+                          (set-person-error nil)
+                          (p/let [{:keys [ok body]} (api/send! :put (str "/api/projects/" project-id "/people/" user-id "/color") {:color-index i})]
+                            (when-not ok
+                              (set-chosen #(assoc % user-id before))
+                              (set-person-error (or (:error body) "Couldn't save the colour.")))))
         [on set-on] (react/useState (fn [] (set (map :user-id people))))
         [threshold set-threshold] (react/useState (min 4 (max 2 (js/Math.ceil (* (count people) 0.6)))))
         [closeness set-closeness] (react/useState "close")
@@ -139,7 +151,7 @@
                                 (if (>= (count curves) 2)
                                   (regions/compute-regions curves {:threshold thr :closeness (regions/closeness closeness)})
                                   [])))
-                            #js [people on thr closeness])
+                            #js [base on thr closeness])
         shown-regions (or (:regions open) live)
         sel (when open (nth (:regions open) (:index open)))
         name (fn [p] (if anon (:anon-name p) (:display-name p)))
@@ -194,6 +206,21 @@
                [:button.person {:type "button" :aria-pressed (boolean (on (:user-id p))) :style {"--c" (:color p)}
                                 :on-click #(set-on (fn [s] (if (s (:user-id p)) (disj s (:user-id p)) (conj s (:user-id p)))))}
                 [:span.sw] (name p) (when-not (:curve p) [:span.small.muted " (too few Stickies)"])]))
+       [:details.small
+        [:summary "Change colours"]
+        (into [:div.stack {:style {:margin-top 8 :gap 6}}]
+              (for [p people]
+                ^{:key (:user-id p)}
+                [:div.row {:style {:gap 10}}
+                 [:span.person-name (name p)]
+                 (into [:div.swatch-row {:role "radiogroup" :aria-label (str "Colour for " (name p))}]
+                       (for [[i c] (map-indexed vector interviewee-colors)]
+                         ^{:key i}
+                         [:button.person-swatch {:type "button" :role "radio" :aria-checked (= i (:color-index p))
+                                                 :aria-label (str "Colour " (inc i)) :style {"--c" c}
+                                                 :on-click #(when (not= i (:color-index p))
+                                                              (recolour-person (:user-id p) (:color-index p) i))}]))]))
+        (when person-error [:p.error.small {:role "alert"} person-error])]
        [:div.row.small
         [:label.row {:style {:gap 6}} "Highlight where at least " [:strong thr] " people"
          [:input {:type "range" :min 2 :max max-thr :value thr

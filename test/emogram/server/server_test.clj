@@ -4,6 +4,7 @@
   (:require [clojure.string :as str]
             [clojure.test :refer [deftest is testing]]
             [emogram.gram.doc :as doc]
+            [emogram.gram.palette :as palette]
             [emogram.server.auth :as auth]
             [emogram.server.db :as db]
             [emogram.server.env :as env]
@@ -85,8 +86,17 @@
 (deftest migrations
   (let [ms (migrate/migrations "drizzle")]
     (testing "every migration in the journal, in order"
-      (is (= ["0000_init" "0001_sticky_colors" "0002_project_expiry"] (take 3 (map :tag ms))))
+      (is (= ["0000_init" "0001_sticky_colors" "0002_project_expiry" "0003_distinct_colours"] (take 4 (map :tag ms))))
       (is (apply < (map :when ms))))
     (testing "the recorded hash is the SHA-256 of the file, as Drizzle recorded it"
       (is (every? #(re-matches #"[0-9a-f]{64}" (:hash %)) ms))
       (is (= 13 (count (:statements (first ms))))))))
+
+(deftest interviewee-colours
+  (testing "a new Interviewee gets the first colour nobody in the Project has"
+    (is (= 0 (palette/free-index [])))
+    (is (= 2 (palette/free-index [0 1 3])))
+    (testing "even after someone left, so two people never share one while others are free"
+      (is (= 1 (palette/free-index [0 3 3 3])))))
+  (testing "once every colour is taken, the least used one"
+    (is (= 2 (palette/free-index (concat (range 10) [0 1]))))))

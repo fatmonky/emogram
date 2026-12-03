@@ -6,3 +6,9 @@
    "#14a0b0" "#a16207" "#64748b" "#c026d3" "#65a30d"])
 
 (defn color-for [index] (interviewee-colors (mod index (count interviewee-colors))))
+
+(defn free-index
+  "The first colour index nobody in `taken` has; once all are used, the least used one."
+  [taken]
+  (let [uses (frequencies taken)]
+    (apply min-key #(get uses % 0) (reverse (range (count interviewee-colors))))))
