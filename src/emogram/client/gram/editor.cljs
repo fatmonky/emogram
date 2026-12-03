@@ -170,12 +170,15 @@
                                           (update doc :stickies (fn [all] (mapv #(assoc % :hidden false) all)))))}]}]]
     [:div.stack.editor
      [:div {:class ["primer" (when-not primer-open "closed")]}
-      [:div.row [:span.eyebrow (str "Primer · " project-name)] [:span.spacer]
-       (when primer-open
-         [ui/expiry-badge {:expires-at (:expires-at project) :subject "This Project and your Gram are deleted"}])
-       [:button.btn.quiet.small {:type "button" :aria-expanded primer-open :on-click #(set-primer-open not)}
-        (if primer-open "Hide" "Show Primer")]]
-      (when primer-open [:p primer])]
+      [:div.row.primer-head [:span.eyebrow (str "Primer · " project-name)] [:span.spacer]
+       [:button.btn.small.primer-toggle {:type "button" :aria-expanded primer-open :on-click #(set-primer-open not)}
+        (if primer-open "Hide Primer" "Show Primer") [:svg.chev {:view-box "0 0 16 16" :width 14 :height 14 :aria-hidden "true"}
+         [:path {:d (if primer-open "M3 10l5-5 5 5" "M3 6l5 5 5-5") :fill "none" :stroke "currentColor" :stroke-width 2
+                 :stroke-linecap "round" :stroke-linejoin "round"}]]]]
+      (when primer-open
+        [:<>
+         [:div [ui/expiry-badge {:expires-at (:expires-at project) :subject "This Project and your Gram are deleted"}]]
+         [:p primer]])]
 
      (if (= "done" status)
        [:div.notice.row
