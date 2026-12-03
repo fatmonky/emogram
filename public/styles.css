@@ -137,6 +137,13 @@ th { font-family: var(--mono); font-size: 11px; text-transform: uppercase; lette
   border: 3px solid var(--surface); box-shadow: 0 0 0 1px currentColor; color: var(--muted); z-index: 1100; }
 .board.editable .pin { cursor: grab; }
 .board.editable .pin::after { content: ""; position: absolute; inset: -10px; border-radius: 50%; }
+@media (pointer: coarse) {
+  .board.editable .pin { width: 22px; height: 22px; margin: -11px 0 0 -11px; }
+  .board.editable .pin::after { inset: -18px; } /* a 58px circle: the browser lets the pin, not the page, take the drag */
+}
+/* While dragged, the pin grows and rings itself so it shows around a fingertip. */
+.pin.dragging { transform: scale(1.4); cursor: grabbing; z-index: 1150;
+  box-shadow: 0 0 0 1px currentColor, 0 0 0 14px color-mix(in srgb, var(--ink) 25%, transparent); }
 .pin.note-hidden { background: var(--surface); border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--ink); }
 
 .note { position: absolute; background: var(--paper); color: var(--paper-ink); border: 1px solid var(--paper-edge); border-radius: 2px;

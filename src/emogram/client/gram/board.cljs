@@ -115,12 +115,21 @@
   (let [wrap (react/useRef nil)
         drag (react/useRef nil)
         [scale set-scale] (react/useState 0)
+        [dragging-pin set-dragging-pin] (react/useState nil)
         by-id (fn [id] (some #(when (= id (:id %)) %) stickies))
         to-units (fn [cx cy]
                    (let [rect (.getBoundingClientRect (.-current wrap))]
                      {:x (/ (- cx (.-left rect)) scale)
                       :y (/ (- cy (.-top rect)) scale)
-                      :inside (and (>= cx (.-left rect)) (<= cx (.-right rect)) (>= cy (.-top rect)) (<= cy (.-bottom rect)))}))]
+                      :inside (and (>= cx (.-left rect)) (<= cx (.-right rect)) (>= cy (.-top rect)) (<= cy (.-bottom rect)))}))
+        ;; A fingertip rarely lands on a 16px pin, so a press near one grabs it.
+        near-pin (fn [cx cy radius]
+                   (let [{:keys [x y]} (to-units cx cy)]
+                     (->> stickies
+                          (map (fn [s] [(:id s) (* scale (js/Math.hypot (- (geo/x g (:u s)) x) (- (geo/y g (:v s)) y)))]))
+                          (filter #(<= (second %) radius))
+                          (sort-by second)
+                          ffirst)))]
     (react/useLayoutEffect
      (fn []
        (let [el (.-current wrap)
@@ -142,9 +151,16 @@
           (fn [^js e]
             (let [^js t (.-target e)]
               (when (and edit (<= (.-button e) 0) (not (.closest t ".tools")))
-                (let [box (.closest t "[data-sticky]")
-                      pin (.closest t "[data-pin]")
-                      id (or (some-> box .-dataset .-sticky) (some-> pin .-dataset .-pin))]
+                (let [touch (not= "mouse" (.-pointerType e))
+                      ^js pin-el (.closest t "[data-pin]")
+                      ;; Near a pin, the pin wins: anywhere on the chart within 32px by touch
+                      ;; (14px by mouse), and on a note's edge within 20px by touch.
+                      near (when-not pin-el
+                             (near-pin (.-clientX e) (.-clientY e)
+                                       (cond (not (.closest t "[data-sticky]")) (if touch 32 14) touch 20 :else 0)))
+                      ^js box (when-not near (.closest t "[data-sticky]"))
+                      pin (or pin-el near)
+                      id (or (some-> box (.getAttribute "data-sticky")) near (some-> pin-el (.getAttribute "data-pin")))]
                   ;; typing, placing the caret, scrolling
                   (when-not (and box (= "TEXTAREA" (.-tagName t)))
                     (let [s (when id (by-id id))
@@ -160,6 +176,7 @@
               (when (and edit (pos? scale))
                 (let [dxp (- (.-clientX e) x0) dyp (- (.-clientY e) y0)]
                   (when (or moved (>= (js/Math.hypot dxp dyp) 6))
+                    (when (and (not moved) (= role :pin)) (set-dragging-pin (:id s)))
                     (set! (.-current drag) (assoc (.-current drag) :moved true))
                     (let [dx (/ dxp scale) dy (/ dyp scale)]
                       (when (and s r)
@@ -179,6 +196,7 @@
           (fn [^js e]
             (let [{:keys [role id moved s] :as d} (.-current drag)]
               (set! (.-current drag) nil)
+              (set-dragging-pin nil)
               (when (and d edit (not moved))
                 (cond
                   (= role :bg) (if (:selected-id edit)
@@ -200,7 +218,7 @@
              :on-pointer-down on-pointer-down
              :on-pointer-move on-pointer-move
              :on-pointer-up on-pointer-up
-             :on-pointer-cancel #(set! (.-current drag) nil)
+             :on-pointer-cancel (fn [] (set! (.-current drag) nil) (set-dragging-pin nil))
              :on-click (when (and on-pick (not edit))
                          (fn [^js e] (when-not (.closest (.-target e) "[data-sticky]") (on-pick nil))))
              :aria-label (or label "Gram")
@@ -231,7 +249,7 @@
                :let [shown (shown? s) has-text (not (blank? (:text s)))]]
            ^{:key (:id s)}
            [:div {:data-pin (:id s)
-                  :class ["pin" "intro-fade" (when (and (not shown) has-text) "note-hidden")]
+                  :class ["pin" "intro-fade" (when (and (not shown) has-text) "note-hidden") (when (= dragging-pin (:id s)) "dragging")]
                   :style (merge {:left (* (geo/x g (:u s)) scale) :top (* (geo/y g (:v s)) scale)}
                                 (when (or shown (not has-text)) {:background color})
                                 (delay-style s))
