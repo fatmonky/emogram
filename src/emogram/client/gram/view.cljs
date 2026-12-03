@@ -62,7 +62,7 @@
                  :build (fn [a] {:kind :gram :title (str (if a anon-name name) "'s Gram")
                                  :subtitle (str project-name " · Starts: \"" start "\"")
                                  :anon a :exported-on (ui/today) :primer primer :start-label start-label
-                                 :stickies stickies :curve-on (and curve enough-pins) :pins-only pins-only
+                                 :stickies (mapv #(assoc % :hidden false) stickies) :curve-on (and curve enough-pins) :pins-only pins-only
                                  :color color :sticky-colors note-colors})}]}]]
      [:p.small.muted "Starts: \"" start "\"" (when done-at (str " · Done " (ui/format-when done-at)))]
      [:div.colour-bar {:aria-live "polite"}
@@ -83,6 +83,6 @@
              :note-colors note-colors
              :picked picked
              :on-pick set-picked}]
-     [:p.small.muted "Every note is shown here, including any they hid. Exports keep hidden notes hidden, as they left them."
+     [:p.small.muted "Every note is shown here and in exports, including any they hid."
       (when (not= curve curve-on)
         (str " They " (if curve-on "had the curve on" "left the curve off") "; your choice here changes only your view and export."))]]))
