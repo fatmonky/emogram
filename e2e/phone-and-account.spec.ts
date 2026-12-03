@@ -61,6 +61,23 @@ test("An Interviewee fills in their Gram on a phone", async ({ browser }) => {
   const note = i.locator("[data-sticky]", { hasText: "Lovely first week" });
   await expect(note).toBeVisible();
 
+  // A finger that lands beside the pin, not on it, still drags it, and adds no Sticky
+  const pin = i.locator("[data-pin]");
+  await pin.scrollIntoViewIfNeeded();
+  const before = (await pin.boundingBox())!;
+  const cx = before.x + before.width / 2, cy = before.y + before.height / 2;
+  const cdp = await i.context().newCDPSession(i);
+  const touch = (type: string, x: number, y: number) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
+  await touch("touchStart", cx + 24, cy + 10);
+  for (let k = 1; k <= 10; k++) await touch("touchMove", cx + 24 + k * 8, cy + 10 + k * 6);
+  await touch("touchEnd", 0, 0);
+  const after = (await pin.boundingBox())!;
+  expect(after.x - before.x).toBeGreaterThan(60);
+  expect(after.y - before.y).toBeGreaterThan(40);
+  await expect(i.locator("[data-sticky]")).toHaveCount(1);
+  await expect(i.getByRole("status").filter({ hasText: "All changes saved" })).toBeVisible();
+
   // The Primer folds away, so it doesn't cover the chart
   const primer = i.locator(".primer");
   await primer.getByRole("button", { name: "Hide" }).click();
