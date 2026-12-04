@@ -93,7 +93,7 @@
 (def ^:private note-max-lines 16)
 
 (defn- badge
-  "An area's number in a circle: dark for close together, purple for far apart."
+  "An area's number in a circle: dark for close together, purple for opposite feelings."
   [cx cy n & [kind]]
   (str "<circle cx=\"" (fx cx) "\" cy=\"" (fx cy) "\" r=\"13\" fill=\"" (if (= :apart kind) (:apart pal) (:fg pal)) "\" stroke=\"#ffffff\" stroke-width=\"2\"/>"
        "<text x=\"" (fx cx) "\" y=\"" (fx (+ cy 5)) "\" font-family=\"" export-font "\" font-size=\"14\" font-weight=\"700\" fill=\"#ffffff\" text-anchor=\"middle\">" n "</text>"))
@@ -184,7 +184,7 @@
                highlights)))
 
 (def ^:private list-intro
-  "Each number matches an outlined area on the chart: yellow where people feel alike, purple stripes where they feel far apart.")
+  "Each number matches an outlined area on the chart: yellow where people feel alike, purple stripes where one is happy while another is unhappy.")
 
 (defn- draw-rows [rows y0]
   (first (reduce (fn [[out y] {:keys [h draw header]}]

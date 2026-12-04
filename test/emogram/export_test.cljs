@@ -106,9 +106,9 @@
       (is (str/includes? svg "Curve only, no Sticky here:") "Ben has no Sticky near area 1")
       (is (str/includes? svg "fill=\"#c7e3ff\"") "Sticky colours carry over")))
 
-  (testing "stripes a far-apart area in purple, numbered in purple too"
+  (testing "stripes an opposite area in purple, numbered in purple too"
     (let [apart {:kind :apart :cells [[10 3] [10 4] [10 5]] :ids #{"a" "b"} :levels {"a" 0.8 "b" -0.7}
-                 :opposite true :u0 0.2 :u1 0.25 :v-lo -0.7 :v-hi 0.8}
+                 :gap 1.5 :u0 0.2 :u1 0.25 :v-lo -0.7 :v-hi 0.8}
           svg (build-export-svg (overlay-input :regions [apart]
                                                :highlights [{:n 1 :kind :apart :title "Opposite feelings: 2 of 2 people" :detail "About 20–25%"
                                                              :people [{:label "Aisha +0.80" :color "#111111" :notes [{:text "Loved it"}]}

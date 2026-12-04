@@ -2,7 +2,7 @@
   (:require [cljs.test :refer [deftest is testing]]
             [emogram.gram.curve :refer [make-curve]]
             [emogram.gram.doc :as doc]
-            [emogram.gram.regions :refer [area-title band compute-apart compute-regions pins-near]]
+            [emogram.gram.regions :refer [area-title band compute-opposites compute-regions pins-near]]
             [emogram.gram.sticky-colors :as colors]))
 
 (defn- close? [a b] (< (js/Math.abs (- a b)) 1e-6))
@@ -59,17 +59,17 @@
   (testing "highlights nothing when too few curves agree"
     (is (= [] (compute-regions curves {:threshold 6 :closeness 0.15})))))
 
-(deftest compute-apart-test
+(deftest compute-opposites-test
   (let [happy {:id "h" :curve (curve [[0 0.8] [0.5 0.8] [1 0.1]])}
         sad {:id "s" :curve (curve [[0 -0.8] [0.5 -0.7] [1 0]])}
         flat {:id "f" :curve (curve [[0 0] [1 0]])}
-        [area :as areas] (compute-apart [happy sad flat] {:gap 1.0})]
-    (testing "marks the stretch where one person is happy and another unhappy, as opposites"
+        [area :as areas] (compute-opposites [happy sad flat] {})]
+    (testing "marks the stretch where one person is happy while another is unhappy"
       (is (= 1 (count areas)))
       (is (= :apart (:kind area)))
-      (is (:opposite area))
       (is (= 0 (:u0 area)))
       (is (< 0.5 (:u1 area) 0.9))
+      (is (< 1.5 (:gap area) 1.7))
       (is (= #{"h" "s" "f"} (:ids area)))
       (is (> ((:levels area) "h") 0.5 ((:levels area) "f") -0.5 ((:levels area) "s")))
       (is (= "Opposite feelings: 2 of 3 people" (area-title area 2 3))))
@@ -81,16 +81,23 @@
 
     (testing "lists every Sticky in that stretch, high or low"
       (is (= [{:u 0.2 :v 0.8} {:u 0.3 :v -0.8}]
-             (pins-near area [{:u 0.2 :v 0.8} {:u 0.3 :v -0.8} {:u 0.97 :v 0}]))))
+             (pins-near area [{:u 0.2 :v 0.8} {:u 0.3 :v -0.8} {:u 0.97 :v 0}])))))
 
-    (testing "needs the gap, and at least two people at that moment"
-      (is (= [] (compute-apart [happy sad] {:gap 1.7})))
-      (is (= [] (compute-apart [happy] {:gap 0.1}))))
+  (testing "ignores a big gap when nobody is unhappy, and needs two people"
+    (is (= [] (compute-opposites [{:id "x" :curve (curve [[0 1] [1 1]])} {:id "y" :curve (curve [[0 -0.2] [1 -0.2]])}] {})))
+    (is (= [] (compute-opposites [{:id "x" :curve (curve [[0 1] [1 -1]])}] {}))))
 
-    (testing "calls a gap far apart, not opposite, when both are on the same side"
-      (let [[a] (compute-apart [{:id "x" :curve (curve [[0 1] [1 1]])} {:id "y" :curve (curve [[0 0] [1 0]])}] {:gap 0.9})]
-        (is (not (:opposite a)))
-        (is (= "Far apart: 2 of 2 people" (area-title a 2 2)))))))
+  (testing "keeps only the stretches with the biggest gaps, in time order"
+    ;; One steady person, another swinging high and low: four opposite stretches of different depth.
+    (let [steady {:id "a" :curve (curve [[0 0.5] [1 0.5]])}
+          swing {:id "b" :curve (curve [[0 0.5] [0.1 -1] [0.2 0.5] [0.35 -0.4] [0.5 0.5] [0.65 -0.8] [0.8 0.5] [0.9 -0.6] [1 0.5]])}
+          all (compute-opposites [steady swing] {:top 10})
+          top (compute-opposites [steady swing] {})]
+      (is (= 4 (count all)))
+      (is (= 3 (count top)))
+      (is (= (sort-by :u0 (take 3 (sort-by #(- (:gap %)) all))) top))
+      (is (apply < (map :u0 top)))
+      (is (not-any? #(< 0.25 (:u0 %) 0.45) top) "the shallowest dip is left out"))))
 
 (deftest sticky-colors-test
   (testing "stores yellow as no entry, so the default needs no data"
