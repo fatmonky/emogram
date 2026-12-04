@@ -13,7 +13,12 @@
 (def ^:private H (:H export-size))
 (def ^:private M 48)
 (def ^:private pal {:bg "#f4f6f9" :chart "#ffffff" :fg "#1b2030" :muted "#5b6377" :line "#d6dbe5"
-                    :grid "#e7ebf2" :ink "#2346a8" :hl "#ffc400"})
+                    :grid "#e7ebf2" :ink "#2346a8" :hl "#ffc400" :apart "#7c3aed"})
+
+(def ^:private apart-pattern
+  (str "<defs><pattern id=\"apart-hatch\" width=\"9\" height=\"9\" patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(45)\">"
+       "<rect width=\"9\" height=\"9\" fill=\"" (:apart pal) "\" fill-opacity=\"0.09\"/>"
+       "<rect width=\"3\" height=\"9\" fill=\"" (:apart pal) "\" fill-opacity=\"0.45\"/></pattern></defs>"))
 (def export-font "'Helvetica Neue', Helvetica, Arial, sans-serif")
 (def ^:private emoji-font "'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif")
 
@@ -63,10 +68,14 @@
                      (str "<circle cx=\"" (+ px 7) "\" cy=\"" (- py 5) "\" r=\"7\" fill=\"" color "\"/>"
                           (T (+ px 22) py 15 (:fg pal) (one (str label " · starts \"" start "\"") 15 (- col-w 36))))))
                  legend))
+     (when (some #(= :apart (:kind %)) regions) apart-pattern)
      (axes g "Each person's own start" one)
      (apply str (for [reg regions [j r] (:cells reg)]
                   (str "<rect x=\"" (fx (+ (:l g) (* j cw))) "\" y=\"" (fx (+ (:t g) (* r ch))) "\" width=\"" (fx (+ cw 0.5))
-                       "\" height=\"" (fx (+ ch 0.5)) "\" fill=\"" (:hl pal) "\" fill-opacity=\"0.38\"/>")))
+                       "\" height=\"" (fx (+ ch 0.5))
+                       (if (= :apart (:kind reg))
+                         "\" fill=\"url(#apart-hatch)\"/>"
+                         (str "\" fill=\"" (:hl pal) "\" fill-opacity=\"0.38\"/>")))))
      (apply str (for [{:keys [color pins]} curves]
                   (str (when-let [c (make-curve pins)]
                          (str "<path d=\"" (curve-path c g 220) "\" fill=\"none\" stroke=\"" color "\" stroke-width=\"3\" stroke-linecap=\"round\"/>"))
@@ -83,13 +92,15 @@
 (def ^:private note-lh 20)
 (def ^:private note-max-lines 16)
 
-(defn- badge [cx cy n]
-  (str "<circle cx=\"" (fx cx) "\" cy=\"" (fx cy) "\" r=\"13\" fill=\"" (:fg pal) "\" stroke=\"#ffffff\" stroke-width=\"2\"/>"
+(defn- badge
+  "An area's number in a circle: dark for close together, purple for far apart."
+  [cx cy n & [kind]]
+  (str "<circle cx=\"" (fx cx) "\" cy=\"" (fx cy) "\" r=\"13\" fill=\"" (if (= :apart kind) (:apart pal) (:fg pal)) "\" stroke=\"#ffffff\" stroke-width=\"2\"/>"
        "<text x=\"" (fx cx) "\" y=\"" (fx (+ cy 5)) "\" font-family=\"" export-font "\" font-size=\"14\" font-weight=\"700\" fill=\"#ffffff\" text-anchor=\"middle\">" n "</text>"))
 
 (defn- region-mark
   "An area's outline, and its number at its top-left corner, matching the list of Stickies."
-  [{:keys [cells]} n g cw ch]
+  [{:keys [cells kind]} n g cw ch]
   (let [has? (set cells)
         cx #(+ (:l g) (* % cw))
         cy #(+ (:t g) (* % ch))
@@ -102,15 +113,15 @@
                             (when-not (has? [(inc j) r]) (str "M" px2 " " py "V" py2)))))
         top (apply min (map second cells))
         left (apply min (for [[j r] cells :when (= r top)] j))]
-    (str "<path d=\"" edges "\" fill=\"none\" stroke=\"" (:fg pal) "\" stroke-width=\"1.6\"/>"
-         (badge (geo/clamp (cx left) (+ (:l g) 14) (- (:r g) 14)) (geo/clamp (cy top) (+ (:top g) 14) (- (:bottom g) 14)) n))))
+    (str "<path d=\"" edges "\" fill=\"none\" stroke=\"" (if (= :apart kind) (:apart pal) (:fg pal)) "\" stroke-width=\"1.6\"/>"
+         (badge (geo/clamp (cx left) (+ (:l g) 14) (- (:r g) 14)) (geo/clamp (cy top) (+ (:top g) 14) (- (:bottom g) 14)) n kind))))
 
 (defn- header-row
   "A highlight's number and summary, starting a block in the list."
-  [{:keys [n title detail]} one continued]
+  [{:keys [n title detail kind]} one continued]
   {:h 50 :header true
    :draw (fn [y]
-           (str (badge (+ M 13) (+ y 26) n)
+           (str (badge (+ M 13) (+ y 26) n kind)
                 "<text x=\"" (+ M 36) "\" y=\"" (+ y 32) "\" font-family=\"" export-font "\" font-size=\"18\" fill=\"" (:fg pal) "\">"
                 "<tspan font-weight=\"700\">" (esc (one (str title (when continued " (continued)")) 18 560 700)) "</tspan>"
                 "<tspan font-size=\"14\" fill=\"" (:muted pal) "\" dx=\"10\">" (esc (one detail 14 (- W M M 620))) "</tspan></text>"))})
@@ -173,7 +184,7 @@
                highlights)))
 
 (def ^:private list-intro
-  "Each number matches an outlined area on the chart. Stickies their Interviewees hid aren't listed.")
+  "Each number matches an outlined area on the chart: yellow where people feel alike, purple stripes where they feel far apart.")
 
 (defn- draw-rows [rows y0]
   (first (reduce (fn [[out y] {:keys [h draw header]}]

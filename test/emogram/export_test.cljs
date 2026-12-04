@@ -106,6 +106,21 @@
       (is (str/includes? svg "Curve only, no Sticky here:") "Ben has no Sticky near area 1")
       (is (str/includes? svg "fill=\"#c7e3ff\"") "Sticky colours carry over")))
 
+  (testing "stripes a far-apart area in purple, numbered in purple too"
+    (let [apart {:kind :apart :cells [[10 3] [10 4] [10 5]] :ids #{"a" "b"} :levels {"a" 0.8 "b" -0.7}
+                 :opposite true :u0 0.2 :u1 0.25 :v-lo -0.7 :v-hi 0.8}
+          svg (build-export-svg (overlay-input :regions [apart]
+                                               :highlights [{:n 1 :kind :apart :title "Opposite feelings: 2 of 2 people" :detail "About 20–25%"
+                                                             :people [{:label "Aisha +0.80" :color "#111111" :notes [{:text "Loved it"}]}
+                                                                      {:label "Ben -0.70" :color "#222222" :notes [{:text "Hated it"}]}]}])
+                                measure)]
+      (is (str/includes? svg "<pattern id=\"apart-hatch\""))
+      (is (= 3 (count-of #"fill=\"url\(#apart-hatch\)\"" svg)))
+      (is (not (str/includes? svg "fill-opacity=\"0.38\"")) "no yellow")
+      (is (= 2 (count-of #"r=\"13\" fill=\"#7c3aed\"" svg)) "purple number on the chart and in the list")
+      (doseq [text ["Opposite feelings: 2 of 2 people" "Aisha +0.80" "Hated it"]]
+        (is (str/includes? svg text)))))
+
   (testing "without the option, the Overlay export is the chart alone"
     (let [svg (build-export-svg (overlay-input :with-notes false) measure)]
       (is (= 900 (height svg)))
