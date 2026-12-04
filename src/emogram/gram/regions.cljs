@@ -72,6 +72,10 @@
   "How many places the Overlay stripes: the ones where feelings are furthest apart."
   3)
 
+(def min-gap
+  "The smallest gap between highest and lowest feeling worth striping: below it, people feel alike."
+  0.25)
+
 (def ^:private near-peak
   "A striped place runs on either side of its widest point while the gap stays this close to it."
   0.1)
@@ -79,7 +83,7 @@
 (defn compute-furthest
   "The `top` places where the highest and lowest curves are furthest apart, returned in
   time order. At every grid column with at least two curves, the gap is the distance between
-  the highest and lowest. The widest gaps that are peaks (no wider than their neighbours) each
+  the highest and lowest. The widest gaps of at least `min-gap` that are peaks (no wider than their neighbours) each
   start a place, which runs on either side while the gap stays within `near-peak` of it.
   Each covers, column by column, the span from the lowest curve to the highest:
   {:kind :apart :cells :ids :levels :gap :u0 :u1 :v-lo :v-hi}. :levels is each person's
@@ -98,7 +102,7 @@
                          (let [lo (apply min vs) hi (apply max vs)]
                            {:j j :here here :lo lo :hi hi :gap (- hi lo)}))))
         gap-at #(get-in columns [% :gap] -1)
-        peak? (fn [j] (and (> (gap-at j) 0.01) (>= (gap-at j) (gap-at (dec j))) (>= (gap-at j) (gap-at (inc j)))))
+        peak? (fn [j] (and (>= (gap-at j) min-gap) (>= (gap-at j) (gap-at (dec j))) (>= (gap-at j) (gap-at (inc j)))))
         grow (fn [taken j]
                (let [floor (- (gap-at j) near-peak)
                      ok? #(and (not (taken %)) (>= (gap-at %) floor))

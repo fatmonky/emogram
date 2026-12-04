@@ -94,6 +94,10 @@
     (is (= [] (compute-furthest [{:id "x" :curve (curve [[0 1] [1 -1]])}] {})))
     (is (= [] (compute-furthest [{:id "x" :curve (curve [[0 0.5] [1 0.5]])} {:id "y" :curve (curve [[0 0.5] [1 0.5]])}] {}))))
 
+  (testing "leaves gaps under 0.25 unstriped: those people feel alike"
+    (is (= [] (compute-furthest [{:id "x" :curve (curve [[0 0.5] [1 0.5]])} {:id "y" :curve (curve [[0 0.3] [1 0.3]])}] {})))
+    (is (= 1 (count (compute-furthest [{:id "x" :curve (curve [[0 0.5] [1 0.5]])} {:id "y" :curve (curve [[0 0.24] [1 0.24]])}] {})))))
+
   (testing "keeps only the 3 widest places, in time order, each around its own peak"
     ;; One steady happy person, another swinging up and down: four dips of different depth.
     (let [steady {:id "a" :curve (curve [[0 0.7] [1 0.7]])}

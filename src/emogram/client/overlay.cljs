@@ -311,6 +311,7 @@
                (seq shown-regions) "Click a yellow area to see who feels alike there, or a purple striped one, where the highest and lowest feelings are furthest apart, to see who feels what, highest first. Click any dot to read that one Sticky."
                (< (count with-curves) 2) "Highlights appear once at least two people with a curve are switched on. Click any dot to read its Sticky."
                :else (str "No spot has " thr " or more curves close together"
+                          (when apart-on (str ", and nowhere are feelings " regions/min-gap " or more apart"))
                           ". Lower the number or choose \"roughly together\". Click any dot to read its Sticky."))]]
 
            :else
