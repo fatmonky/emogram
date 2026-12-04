@@ -2,7 +2,7 @@
   (:require [cljs.test :refer [deftest is testing]]
             [emogram.gram.curve :refer [make-curve]]
             [emogram.gram.doc :as doc]
-            [emogram.gram.regions :refer [area-title band compute-opposites compute-regions pins-near]]
+            [emogram.gram.regions :refer [area-title band compute-furthest compute-regions gap-text pins-near]]
             [emogram.gram.sticky-colors :as colors]))
 
 (defn- close? [a b] (< (js/Math.abs (- a b)) 1e-6))
@@ -59,20 +59,21 @@
   (testing "highlights nothing when too few curves agree"
     (is (= [] (compute-regions curves {:threshold 6 :closeness 0.15})))))
 
-(deftest compute-opposites-test
+(deftest compute-furthest-test
   (let [happy {:id "h" :curve (curve [[0 0.8] [0.5 0.8] [1 0.1]])}
         sad {:id "s" :curve (curve [[0 -0.8] [0.5 -0.7] [1 0]])}
         flat {:id "f" :curve (curve [[0 0] [1 0]])}
-        [area :as areas] (compute-opposites [happy sad flat] {})]
-    (testing "marks the stretch where one person is happy while another is unhappy"
-      (is (= 1 (count areas)))
+        [area :as areas] (compute-furthest [happy sad flat] {})]
+    (testing "stripes where the highest and lowest are furthest apart, near the start here"
+      (is (= 1 (count areas)) "one widest place: the gap only narrows after it")
       (is (= :apart (:kind area)))
       (is (= 0 (:u0 area)))
-      (is (< 0.5 (:u1 area) 0.9))
-      (is (< 1.5 (:gap area) 1.7))
+      (is (< 0.4 (:u1 area) 0.6) "the gap stays within 0.1 of its widest until about halfway")
+      (is (< 1.55 (:gap area) 1.65))
       (is (= #{"h" "s" "f"} (:ids area)))
       (is (> ((:levels area) "h") 0.5 ((:levels area) "f") -0.5 ((:levels area) "s")))
-      (is (= "Opposite feelings: 2 of 3 people" (area-title area 2 3))))
+      (is (= "Furthest apart: 2 of 3 people" (area-title area 2 3)))
+      (is (= "1.60 apart, out of 2" (gap-text {:gap 1.6}))))
 
     (testing "covers the span from the lowest curve to the highest, in each column"
       (let [rows (set (map second (filter #(= 0 (first %)) (:cells area))))]
@@ -80,25 +81,32 @@
         (is (>= (apply max rows) 20))))
 
     (testing "lists every Sticky in that stretch, high or low"
-      (is (= [{:u 0.2 :v 0.8} {:u 0.3 :v -0.8}]
-             (pins-near area [{:u 0.2 :v 0.8} {:u 0.3 :v -0.8} {:u 0.97 :v 0}])))))
+      (is (= [{:u 0.05 :v 0.8} {:u 0.06 :v -0.8}]
+             (pins-near area [{:u 0.05 :v 0.8} {:u 0.06 :v -0.8} {:u 0.97 :v 0}])))))
 
-  (testing "ignores mild opposites, a big gap when nobody is unhappy, and one person alone"
-    (is (= [] (compute-opposites [{:id "x" :curve (curve [[0 0.45] [1 0.45]])} {:id "y" :curve (curve [[0 -0.45] [1 -0.45]])}] {})))
-    (is (= [] (compute-opposites [{:id "x" :curve (curve [[0 1] [1 1]])} {:id "y" :curve (curve [[0 -0.2] [1 -0.2]])}] {})))
-    (is (= [] (compute-opposites [{:id "x" :curve (curve [[0 1] [1 -1]])}] {}))))
+  (testing "has no hard limit: two happy people, one happier, still get a stripe"
+    (let [[a :as areas] (compute-furthest [{:id "x" :curve (curve [[0 0.9] [0.5 0.9] [1 0.9]])}
+                                           {:id "y" :curve (curve [[0 0.8] [0.5 0.3] [1 0.8]])}] {})]
+      (is (= 1 (count areas)))
+      (is (< 0.3 (:u0 a) 0.5 (:u1 a) 0.7))))
 
-  (testing "keeps only the stretches with the biggest gaps, in time order"
-    ;; One steady happy person, another swinging up and down: four opposite stretches of different depth.
+  (testing "needs two people at the same moment, and some gap between them"
+    (is (= [] (compute-furthest [{:id "x" :curve (curve [[0 1] [1 -1]])}] {})))
+    (is (= [] (compute-furthest [{:id "x" :curve (curve [[0 0.5] [1 0.5]])} {:id "y" :curve (curve [[0 0.5] [1 0.5]])}] {}))))
+
+  (testing "keeps only the 3 widest places, in time order, each around its own peak"
+    ;; One steady happy person, another swinging up and down: four dips of different depth.
     (let [steady {:id "a" :curve (curve [[0 0.7] [1 0.7]])}
-          swing {:id "b" :curve (curve [[0 0.5] [0.1 -1] [0.2 0.5] [0.35 -0.7] [0.5 0.5] [0.65 -0.9] [0.8 0.5] [0.9 -0.8] [1 0.5]])}
-          all (compute-opposites [steady swing] {:top 10})
-          top (compute-opposites [steady swing] {})]
+          swing {:id "b" :curve (curve [[0 0.5] [0.1 -1] [0.2 0.5] [0.35 -0.2] [0.5 0.5] [0.65 -0.9] [0.8 0.5] [0.9 -0.6] [1 0.5]])}
+          all (compute-furthest [steady swing] {:top 10})
+          top (compute-furthest [steady swing] {})]
       (is (= 4 (count all)))
       (is (= 3 (count top)))
       (is (= (sort-by :u0 (take 3 (sort-by #(- (:gap %)) all))) top))
       (is (apply < (map :u0 top)))
-      (is (not-any? #(< 0.25 (:u0 %) 0.45) top) "the shallowest dip is left out"))))
+      (is (not-any? #(< 0.25 (:u0 %) 0.45) top) "the shallowest dip is left out")
+      (doseq [[dip a] (map vector [0.1 0.65 0.9] top)]
+        (is (<= (:u0 a) dip (:u1 a)) "each stripe sits on its dip")))))
 
 (deftest sticky-colors-test
   (testing "stores yellow as no entry, so the default needs no data"

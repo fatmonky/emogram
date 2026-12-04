@@ -1,6 +1,6 @@
 (ns emogram.client.overlay
   "The Overlay: every completed Gram layered, with yellow highlights where many curves pass
-  close together and purple stripes on the few stretches where feelings are most opposite. Click a highlight to see who is there and what they said, or any dot to read
+  close together and purple stripes on the few places where feelings are furthest apart. Click a highlight to see who is there and what they said, or any dot to read
   that one Sticky."
   (:require ["react" :as react]
             [clojure.string :as str]
@@ -72,7 +72,7 @@
      [link {:class "small" :href (str "/r/p/" project-id "/gram/" (:gram-id person))} (str "Open " (name person) "'s Gram")]]))
 
 (defn- in-order
-  "The people in an area, highest feeling first for an opposite one."
+  "The people in an area, highest feeling first for a far-apart one."
   [reg people]
   (if (= :apart (:kind reg)) (sort-by #(- (get (:levels reg) (:user-id %) 0)) people) people))
 
@@ -88,7 +88,7 @@
      [:h3 (regions/area-title reg (count shown) total)]
      [:p.small.muted (str "About " (js/Math.round (* (:u0 reg) 100)) "–" (js/Math.round (* (:u1 reg) 100))
                           "% of the way from each person's start to now. "
-                          (when apart "Highest feeling first, with each person's average here. "))
+                          (when apart (str "Highest and lowest are " (regions/gap-text reg) ". Highest feeling first, with each person's average here. ")))
       [:button.btn.quiet.small {:type "button" :on-click on-close} "Close"]]
      (for [p shown
            :let [near (regions/pins-near reg (:stickies p))]]
@@ -116,7 +116,8 @@
              :kind (:kind reg)
              :title (regions/area-title reg (count here) (count visible))
              :detail (str "About " (js/Math.round (* (:u0 reg) 100)) "–" (js/Math.round (* (:u1 reg) 100))
-                          "% of the way from each person's start to now")
+                          "% of the way from each person's start to now"
+                          (when (= :apart (:kind reg)) (str " · " (regions/gap-text reg))))
              :people (for [p here]
                        {:label (str (if anon (:anon-name p) (:display-name p))
                                     (when (= :apart (:kind reg)) (str " " (level-text (get (:levels reg) (:user-id p) 0)))))
@@ -148,7 +149,7 @@
         [on set-on] (react/useState (fn [] (set (map :user-id people))))
         [threshold set-threshold] (react/useState (min 4 (max 2 (js/Math.ceil (* (count people) 0.6)))))
         [closeness set-closeness] (react/useState "close")
-        [opposites-on set-opposites-on] (react/useState true)
+        [apart-on set-apart-on] (react/useState true)
         [anon set-anon] (react/useState false)
         ;; While an area is open its highlights are frozen, so switching people off only changes the list.
         [open set-open] (react/useState nil)
@@ -164,9 +165,9 @@
                                 (if (>= (count curves) 2)
                                   (into (mapv #(assoc % :kind :close)
                                               (regions/compute-regions curves {:threshold thr :closeness (regions/closeness closeness)}))
-                                        (when opposites-on (regions/compute-opposites curves {})))
+                                        (when apart-on (regions/compute-furthest curves {})))
                                   [])))
-                            #js [base on thr closeness opposites-on])
+                            #js [base on thr closeness apart-on])
         shown-regions (or (:regions open) live)
         sel (when open (nth (:regions open) (:index open)))
         name (fn [p] (if anon (:anon-name p) (:display-name p)))
@@ -197,7 +198,7 @@
                                      {:kind :overlay
                                       :title (str "Overlay: " (count with-curves) " Gram" (when (not= 1 (count with-curves)) "s"))
                                       :subtitle (str project-name " · Yellow: at least " thr " people " closeness
-                                                     (when opposites-on (str " · Purple stripes: the " regions/most-opposite " most opposite stretches"))
+                                                     (when apart-on (str " · Purple stripes: the " regions/most-apart " places feelings are furthest apart"))
                                                      " · Each Gram runs from that person's own start to now")
                                       :anon a :exported-on (ui/today)
                                       :legend (for [p with-curves] {:label (if a (:anon-name p) (:display-name p)) :color (:color p)
@@ -247,8 +248,8 @@
                                :on-change #(do (set-closeness (.. % -target -value)) (set-open nil))}]
                (for [[k] regions/closeness-options] ^{:key k} [:option {:value k} k]))]
         [:label.check {:style {:align-items "center"}}
-         [:input {:type "checkbox" :checked opposites-on :on-change #(do (set-opposites-on (.. % -target -checked)) (set-open nil))}]
-         [:span.apart-key {:aria-hidden "true"}] (str " Stripe the " regions/most-opposite " most opposite stretches")]
+         [:input {:type "checkbox" :checked apart-on :on-change #(do (set-apart-on (.. % -target -checked)) (set-open nil))}]
+         [:span.apart-key {:aria-hidden "true"}] (str " Stripe the " regions/most-apart " places feelings are furthest apart")]
         [:span.spacer]
         [:label.check {:style {:align-items "center"}}
          [:input {:type "checkbox" :checked anon :on-change #(set-anon (.. % -target -checked))}] " Hide names"]
@@ -303,14 +304,13 @@
               [:h3 (cond
                      (empty? shown-regions) "No highlighted areas"
                      (empty? far) (n (count close) "area close together" "areas close together")
-                     (empty? close) (n (count far) "opposite stretch" "opposite stretches")
-                     :else (str (n (count close) "area" "areas") " close together, " (n (count far) "opposite stretch" "opposite stretches")))])
+                     (empty? close) (n (count far) "place furthest apart" "places furthest apart")
+                     :else (str (n (count close) "area" "areas") " close together, " (count far) " furthest apart"))])
             [:p.small.muted
              (cond
-               (seq shown-regions) "Click a yellow area to see who feels alike there, or a purple striped one, where someone is happy while someone else is unhappy, to see who feels what, highest first. Click any dot to read that one Sticky."
+               (seq shown-regions) "Click a yellow area to see who feels alike there, or a purple striped one, where the highest and lowest feelings are furthest apart, to see who feels what, highest first. Click any dot to read that one Sticky."
                (< (count with-curves) 2) "Highlights appear once at least two people with a curve are switched on. Click any dot to read its Sticky."
                :else (str "No spot has " thr " or more curves close together"
-                          (when opposites-on ", and nobody is happy while someone else is unhappy")
                           ". Lower the number or choose \"roughly together\". Click any dot to read its Sticky."))]]
 
            :else
