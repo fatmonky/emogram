@@ -1,5 +1,6 @@
 (ns emogram.gram.regions
-  "Highlighted areas in the Overlay: where many curves pass close together.")
+  "Highlighted areas in the Overlay: where many curves pass close together, and the few
+  stretches where people's feelings are most opposite.")
 
 (defn band
   "High (above +0.25) 1, neutral 0, or low (below -0.25) -1. A highlighted area never crosses bands."
@@ -67,9 +68,65 @@
                                   :v-hi (+ (apply max vs) (/ 1 rows))}))))
         regions))))
 
+(def opposite-level
+  "How far from neutral both feelings must be to count as opposite: past the grid lines at ±0.5."
+  0.5)
+
+(def most-opposite
+  "How many opposite stretches the Overlay stripes: the ones with the biggest gap."
+  3)
+
+(defn compute-opposites
+  "The `top` stretches of time where someone is above +`opposite-level` while someone else
+  is below -`opposite-level`, biggest gap first, at least `min-cols` grid columns long, returned in time
+  order. Each covers, column by column, the span from the lowest curve to the highest:
+  {:kind :apart :cells :ids :levels :gap :u0 :u1 :v-lo :v-hi}. :levels is each person's
+  average feeling there, and :gap the widest distance between highest and lowest."
+  [curves {:keys [top cols rows min-cols] :or {top most-opposite cols (:cols grid) rows (:rows grid) min-cols 2}}]
+  (let [vc (partial row-centre rows)
+        half-row (/ 1 rows)
+        column (fn [j]
+                 (let [u (/ (+ j 0.5) cols)
+                       here (for [{:keys [id curve]} curves
+                                  :let [{:keys [u0 u1 f]} curve]
+                                  :when (<= u0 u u1)]
+                              [id (f u)])
+                       vs (map second here)]
+                   (when (seq vs)
+                     (let [lo (apply min vs) hi (apply max vs)]
+                       (when (and (> hi opposite-level) (< lo (- opposite-level)))
+                         {:j j :here here :lo lo :hi hi})))))
+        runs (->> (range cols)
+                  (map column)
+                  (partition-by nil?)
+                  (remove #(nil? (first %)))
+                  (filter #(>= (count %) min-cols)))
+        area (fn [run]
+               (let [by-id (reduce (fn [m [id v]] (update m id (fnil conj []) v)) {} (mapcat :here run))]
+                 {:kind :apart
+                  :cells (vec (for [{:keys [j lo hi]} run
+                                    r (range rows)
+                                    :when (<= (- lo half-row) (vc r) (+ hi half-row))]
+                                [j r]))
+                  :ids (set (keys by-id))
+                  :levels (into {} (for [[id vs] by-id] [id (/ (reduce + vs) (count vs))]))
+                  :gap (apply max (map #(- (:hi %) (:lo %)) run))
+                  :u0 (/ (:j (first run)) cols)
+                  :u1 (/ (inc (:j (last run))) cols)
+                  :v-lo (apply min (map :lo run))
+                  :v-hi (apply max (map :hi run))}))]
+    (->> runs (map area) (sort-by #(- (:gap %))) (take top) (sort-by :u0) vec)))
+
+(defn area-title
+  "A highlighted area's heading, like \"A low point: 3 of 4 people\" or \"Opposite feelings: 2 of 4 people\"."
+  [{:keys [kind band]} n total]
+  (str (if (= kind :apart) "Opposite feelings" (band-name band))
+       ": " n " of " total " people"))
+
 (defn pins-near
-  "The notes worth showing for an area: near it in time and in height."
-  [{:keys [u0 u1 v-lo v-hi]} pins]
+  "The notes worth showing for an area: near it in time and, for a close-together area, in height."
+  [{:keys [kind u0 u1 v-lo v-hi]} pins]
   (filterv (fn [{:keys [u v]}]
-             (and (>= u (- u0 0.05)) (<= u (+ u1 0.05)) (>= v (- v-lo 0.2)) (<= v (+ v-hi 0.2))))
+             (and (>= u (- u0 0.05)) (<= u (+ u1 0.05))
+                  (or (= kind :apart) (and (>= v (- v-lo 0.2)) (<= v (+ v-hi 0.2))))))
            pins))

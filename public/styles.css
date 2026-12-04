@@ -21,6 +21,7 @@
   --ink: #2346a8; --ink-soft: rgba(35, 70, 168, 0.12);
   --paper: #ffe98a; --paper-edge: #e8cf5c; --paper-ink: #3a3000;
   --hl: rgba(255, 196, 0, 0.38); --hl-edge: #1b2030;
+  --apart: rgba(124, 58, 237, 0.10); --apart-stripe: rgba(124, 58, 237, 0.42);
   --danger: #b42318; --danger-soft: rgba(180, 35, 24, 0.08); --ok: #1f7a4d;
   --display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
   --body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -33,6 +34,7 @@
     --ink: #92b1ff; --ink-soft: rgba(146, 177, 255, 0.14);
     --paper: #f2db6c; --paper-edge: #c9b24a; --paper-ink: #2a2300;
     --hl: rgba(255, 200, 40, 0.26); --hl-edge: #e6e9f1;
+    --apart: rgba(178, 140, 255, 0.10); --apart-stripe: rgba(178, 140, 255, 0.45);
     --danger: #ff8a80; --danger-soft: rgba(255, 138, 128, 0.1); --ok: #6fd3a0;
     color-scheme: dark;
   }
@@ -226,6 +228,11 @@ dialog.walkthrough::backdrop { background: rgba(10, 12, 20, 0.55); }
 @media (max-width: 1023px) { .ov-grid { grid-template-columns: minmax(0, 1fr); } }
 .ov-board { aspect-ratio: 1200 / 680; cursor: pointer; }
 .board-svg .hot { fill: var(--hl); }
+.board-svg .apart { fill: url(#apart-hatch); }
+.board-svg .apart-bg { fill: var(--apart); }
+.board-svg .apart-stripe { fill: var(--apart-stripe); }
+.apart-key { display: inline-block; width: 14px; height: 14px; border-radius: 3px; flex: none;
+  background: repeating-linear-gradient(45deg, var(--apart-stripe) 0 3px, var(--apart) 3px 8px); }
 .ov-pin { cursor: pointer; outline: none; }
 .ov-pin:hover circle:last-child, .ov-pin:focus-visible circle:last-child { r: 6.5px; }
 .ov-pin:focus-visible .ov-pin-ring, .ov-pin-ring { fill: none; stroke-width: 2; }

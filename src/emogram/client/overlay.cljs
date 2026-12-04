@@ -1,6 +1,6 @@
 (ns emogram.client.overlay
-  "The Overlay: every completed Gram layered, with highlights where many curves pass close
-  together. Click a highlight to see who is there and what they said, or any dot to read
+  "The Overlay: every completed Gram layered, with yellow highlights where many curves pass
+  close together and purple stripes on the few stretches where feelings are most opposite. Click a highlight to see who is there and what they said, or any dot to read
   that one Sticky."
   (:require ["react" :as react]
             [clojure.string :as str]
@@ -71,15 +71,24 @@
      (when hidden [:p.small.muted "They hid this note on their Gram."])
      [link {:class "small" :href (str "/r/p/" project-id "/gram/" (:gram-id person))} (str "Open " (name person) "'s Gram")]]))
 
+(defn- in-order
+  "The people in an area, highest feeling first for an opposite one."
+  [reg people]
+  (if (= :apart (:kind reg)) (sort-by #(- (get (:levels reg) (:user-id %) 0)) people) people))
+
+(defn- level-text [v] (str (if (>= v 0) "+" "") (.toFixed v 2)))
+
 (defn- region-detail [{:keys [reg people colors on name project-id on-close]}]
-  (let [in-area (filter #((:ids reg) (:user-id %)) people)
+  (let [in-area (in-order reg (filter #((:ids reg) (:user-id %)) people))
         shown (filter #(on (:user-id %)) in-area)
         off (remove #(on (:user-id %)) in-area)
-        total (count (filter #(on (:user-id %)) people))]
+        total (count (filter #(on (:user-id %)) people))
+        apart (= :apart (:kind reg))]
     [:<>
-     [:h3 (str (regions/band-name (:band reg)) ": " (count shown) " of " total " people")]
+     [:h3 (regions/area-title reg (count shown) total)]
      [:p.small.muted (str "About " (js/Math.round (* (:u0 reg) 100)) "–" (js/Math.round (* (:u1 reg) 100))
-                          "% of the way from each person's start to now. ")
+                          "% of the way from each person's start to now. "
+                          (when apart "Highest feeling first, with each person's average here. "))
       [:button.btn.quiet.small {:type "button" :on-click on-close} "Close"]]
      (for [p shown
            :let [near (regions/pins-near reg (:stickies p))]]
@@ -88,11 +97,12 @@
         [:div.row {:style {:gap 8}}
          [swatch (:color p)]
          [:strong (name p)]
+         (when apart [:span.mono.small (level-text (get (:levels reg) (:user-id p) 0))])
          [:span.small.muted (str "starts \"" (if (str/blank? (:start-label p)) "—" (:start-label p)) "\"")]
          [link {:class "small" :href (str "/r/p/" project-id "/gram/" (:gram-id p))} "Open Gram"]]
         (if (seq near)
           (for [s near] ^{:key (:id s)} [said (:text s) (:v s) (colors/css-vars (get-in colors [(:gram-id p) (:id s)]))])
-          [:p.small.muted [:em "No Sticky here. Only their curve passes through."]])])
+          [:p.small.muted [:em (if apart "No Sticky in this stretch. Only their curve." "No Sticky here. Only their curve passes through.")]])])
      (when (seq off) [:p.small.muted (str "Switched off: " (str/join ", " (map name off)))])]))
 
 (defn- export-highlights
@@ -101,13 +111,15 @@
   [shown-regions visible colors anon]
   (vec (map-indexed
         (fn [i reg]
-          (let [here (filterv #((:ids reg) (:user-id %)) visible)]
+          (let [here (in-order reg (filterv #((:ids reg) (:user-id %)) visible))]
             {:n (inc i)
-             :title (str (regions/band-name (:band reg)) ": " (count here) " of " (count visible) " people")
+             :kind (:kind reg)
+             :title (regions/area-title reg (count here) (count visible))
              :detail (str "About " (js/Math.round (* (:u0 reg) 100)) "–" (js/Math.round (* (:u1 reg) 100))
                           "% of the way from each person's start to now")
              :people (for [p here]
-                       {:label (if anon (:anon-name p) (:display-name p))
+                       {:label (str (if anon (:anon-name p) (:display-name p))
+                                    (when (= :apart (:kind reg)) (str " " (level-text (get (:levels reg) (:user-id p) 0)))))
                         :color (:color p)
                         :notes (if (:pins-only p)
                                  []
@@ -136,6 +148,7 @@
         [on set-on] (react/useState (fn [] (set (map :user-id people))))
         [threshold set-threshold] (react/useState (min 4 (max 2 (js/Math.ceil (* (count people) 0.6)))))
         [closeness set-closeness] (react/useState "close")
+        [opposites-on set-opposites-on] (react/useState true)
         [anon set-anon] (react/useState false)
         ;; While an area is open its highlights are frozen, so switching people off only changes the list.
         [open set-open] (react/useState nil)
@@ -149,9 +162,11 @@
         live (react/useMemo (fn []
                               (let [curves (for [p with-curves] {:id (:user-id p) :curve (:curve p)})]
                                 (if (>= (count curves) 2)
-                                  (regions/compute-regions curves {:threshold thr :closeness (regions/closeness closeness)})
+                                  (into (mapv #(assoc % :kind :close)
+                                              (regions/compute-regions curves {:threshold thr :closeness (regions/closeness closeness)}))
+                                        (when opposites-on (regions/compute-opposites curves {})))
                                   [])))
-                            #js [base on thr closeness])
+                            #js [base on thr closeness opposites-on])
         shown-regions (or (:regions open) live)
         sel (when open (nth (:regions open) (:index open)))
         name (fn [p] (if anon (:anon-name p) (:display-name p)))
@@ -181,7 +196,9 @@
                             :build (fn [a]
                                      {:kind :overlay
                                       :title (str "Overlay: " (count with-curves) " Gram" (when (not= 1 (count with-curves)) "s"))
-                                      :subtitle (str project-name " · Yellow: at least " thr " people " closeness " · Each Gram runs from that person's own start to now")
+                                      :subtitle (str project-name " · Yellow: at least " thr " people " closeness
+                                                     (when opposites-on (str " · Purple stripes: the " regions/most-opposite " most opposite stretches"))
+                                                     " · Each Gram runs from that person's own start to now")
                                       :anon a :exported-on (ui/today)
                                       :legend (for [p with-curves] {:label (if a (:anon-name p) (:display-name p)) :color (:color p)
                                                                     :start (if (str/blank? (:start-label p)) "—" (:start-label p))})
@@ -229,6 +246,9 @@
          (into [:select.input {:style {:width "auto"} :value closeness
                                :on-change #(do (set-closeness (.. % -target -value)) (set-open nil))}]
                (for [[k] regions/closeness-options] ^{:key k} [:option {:value k} k]))]
+        [:label.check {:style {:align-items "center"}}
+         [:input {:type "checkbox" :checked opposites-on :on-change #(do (set-opposites-on (.. % -target -checked)) (set-open nil))}]
+         [:span.apart-key {:aria-hidden "true"}] (str " Stripe the " regions/most-opposite " most opposite stretches")]
         [:span.spacer]
         [:label.check {:style {:align-items "center"}}
          [:input {:type "checkbox" :checked anon :on-change #(set-anon (.. % -target -checked))}] " Hide names"]
@@ -237,10 +257,14 @@
        [:div.ov-grid
         [:div.board.ov-board
          [:svg.board-svg {:view-box (str "0 0 " W " " H) :on-click on-chart-click :role "img" :aria-label "Overlay of completed Grams"}
+          [:defs
+           [:pattern {:id "apart-hatch" :width 8 :height 8 :pattern-units "userSpaceOnUse" :pattern-transform "rotate(45)"}
+            [:rect.apart-bg {:width 8 :height 8}]
+            [:rect.apart-stripe {:width 3 :height 8}]]]
           [overlay-axes]
           (for [[i reg] (map-indexed vector shown-regions)
                 [j r] (:cells reg)]
-            ^{:key (str i "-" j "-" r)} [:rect.hot {:x (+ (:l g) (* j cw)) :y (+ (:t g) (* r ch)) :width (+ cw 0.4) :height (+ ch 0.4)}])
+            ^{:key (str i "-" j "-" r)} [:rect {:class (if (= :apart (:kind reg)) "apart" "hot") :x (+ (:l g) (* j cw)) :y (+ (:t g) (* r ch)) :width (+ cw 0.4) :height (+ ch 0.4)}])
           (when sel [:path.sel-edge {:d (outline sel)}])
           (for [p visible]
             ^{:key (:user-id p)}
@@ -274,14 +298,20 @@
 
            (not sel)
            [:<>
-            [:h3 (if (seq shown-regions)
-                   (str (count shown-regions) " highlighted area" (when (> (count shown-regions) 1) "s"))
-                   "No highlighted areas")]
+            (let [{close :close far :apart} (group-by :kind shown-regions)
+                  n (fn [k one many] (str k " " (if (= 1 k) one many)))]
+              [:h3 (cond
+                     (empty? shown-regions) "No highlighted areas"
+                     (empty? far) (n (count close) "area close together" "areas close together")
+                     (empty? close) (n (count far) "opposite stretch" "opposite stretches")
+                     :else (str (n (count close) "area" "areas") " close together, " (n (count far) "opposite stretch" "opposite stretches")))])
             [:p.small.muted
              (cond
-               (seq shown-regions) "Click a yellow area to see who is there and what their Stickies said, or click any dot to read that one Sticky."
+               (seq shown-regions) "Click a yellow area to see who feels alike there, or a purple striped one, where someone is happy while someone else is unhappy, to see who feels what, highest first. Click any dot to read that one Sticky."
                (< (count with-curves) 2) "Highlights appear once at least two people with a curve are switched on. Click any dot to read its Sticky."
-               :else (str "No spot has " thr " or more curves close together. Lower the number or choose \"roughly together\". Click any dot to read its Sticky."))]]
+               :else (str "No spot has " thr " or more curves close together"
+                          (when opposites-on ", and nobody is happy while someone else is unhappy")
+                          ". Lower the number or choose \"roughly together\". Click any dot to read its Sticky."))]]
 
            :else
            [region-detail {:reg sel :people people :colors colors :on on :name name :project-id project-id :on-close #(set-open nil)}])]]])))
