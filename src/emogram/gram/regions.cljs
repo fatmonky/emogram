@@ -68,13 +68,17 @@
                                   :v-hi (+ (apply max vs) (/ 1 rows))}))))
         regions))))
 
+(def opposite-level
+  "How far from neutral both feelings must be to count as opposite: past the grid lines at ±0.5."
+  0.5)
+
 (def most-opposite
   "How many opposite stretches the Overlay stripes: the ones with the biggest gap."
   3)
 
 (defn compute-opposites
-  "The `top` stretches of time where someone is high (above +0.25) while someone else is low
-  (below -0.25), biggest gap first, at least `min-cols` grid columns long, returned in time
+  "The `top` stretches of time where someone is above +`opposite-level` while someone else
+  is below -`opposite-level`, biggest gap first, at least `min-cols` grid columns long, returned in time
   order. Each covers, column by column, the span from the lowest curve to the highest:
   {:kind :apart :cells :ids :levels :gap :u0 :u1 :v-lo :v-hi}. :levels is each person's
   average feeling there, and :gap the widest distance between highest and lowest."
@@ -90,7 +94,7 @@
                        vs (map second here)]
                    (when (seq vs)
                      (let [lo (apply min vs) hi (apply max vs)]
-                       (when (and (> hi 0.25) (< lo -0.25))
+                       (when (and (> hi opposite-level) (< lo (- opposite-level)))
                          {:j j :here here :lo lo :hi hi})))))
         runs (->> (range cols)
                   (map column)

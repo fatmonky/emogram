@@ -83,14 +83,15 @@
       (is (= [{:u 0.2 :v 0.8} {:u 0.3 :v -0.8}]
              (pins-near area [{:u 0.2 :v 0.8} {:u 0.3 :v -0.8} {:u 0.97 :v 0}])))))
 
-  (testing "ignores a big gap when nobody is unhappy, and needs two people"
+  (testing "ignores mild opposites, a big gap when nobody is unhappy, and one person alone"
+    (is (= [] (compute-opposites [{:id "x" :curve (curve [[0 0.45] [1 0.45]])} {:id "y" :curve (curve [[0 -0.45] [1 -0.45]])}] {})))
     (is (= [] (compute-opposites [{:id "x" :curve (curve [[0 1] [1 1]])} {:id "y" :curve (curve [[0 -0.2] [1 -0.2]])}] {})))
     (is (= [] (compute-opposites [{:id "x" :curve (curve [[0 1] [1 -1]])}] {}))))
 
   (testing "keeps only the stretches with the biggest gaps, in time order"
-    ;; One steady person, another swinging high and low: four opposite stretches of different depth.
-    (let [steady {:id "a" :curve (curve [[0 0.5] [1 0.5]])}
-          swing {:id "b" :curve (curve [[0 0.5] [0.1 -1] [0.2 0.5] [0.35 -0.4] [0.5 0.5] [0.65 -0.8] [0.8 0.5] [0.9 -0.6] [1 0.5]])}
+    ;; One steady happy person, another swinging up and down: four opposite stretches of different depth.
+    (let [steady {:id "a" :curve (curve [[0 0.7] [1 0.7]])}
+          swing {:id "b" :curve (curve [[0 0.5] [0.1 -1] [0.2 0.5] [0.35 -0.7] [0.5 0.5] [0.65 -0.9] [0.8 0.5] [0.9 -0.8] [1 0.5]])}
           all (compute-opposites [steady swing] {:top 10})
           top (compute-opposites [steady swing] {})]
       (is (= 4 (count all)))
