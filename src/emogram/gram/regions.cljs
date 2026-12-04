@@ -1,6 +1,6 @@
 (ns emogram.gram.regions
   "Highlighted areas in the Overlay: where many curves pass close together, and the few
-  stretches where people's feelings are most opposite.")
+  places where people's feelings are furthest apart.")
 
 (defn band
   "High (above +0.25) 1, neutral 0, or low (below -0.25) -1. A highlighted area never crosses bands."
@@ -68,39 +68,54 @@
                                   :v-hi (+ (apply max vs) (/ 1 rows))}))))
         regions))))
 
-(def opposite-level
-  "How far from neutral both feelings must be to count as opposite: past the grid lines at ±0.5."
-  0.5)
-
-(def most-opposite
-  "How many opposite stretches the Overlay stripes: the ones with the biggest gap."
+(def most-apart
+  "How many places the Overlay stripes: the ones where feelings are furthest apart."
   3)
 
-(defn compute-opposites
-  "The `top` stretches of time where someone is above +`opposite-level` while someone else
-  is below -`opposite-level`, biggest gap first, at least `min-cols` grid columns long, returned in time
-  order. Each covers, column by column, the span from the lowest curve to the highest:
+(def min-gap
+  "The smallest gap between highest and lowest feeling worth striping: below it, people feel alike."
+  0.25)
+
+(def ^:private near-peak
+  "A striped place runs on either side of its widest point while the gap stays this close to it."
+  0.1)
+
+(defn compute-furthest
+  "The `top` places where the highest and lowest curves are furthest apart, returned in
+  time order. At every grid column with at least two curves, the gap is the distance between
+  the highest and lowest. The widest gaps of at least `min-gap` that are peaks (no wider than their neighbours) each
+  start a place, which runs on either side while the gap stays within `near-peak` of it.
+  Each covers, column by column, the span from the lowest curve to the highest:
   {:kind :apart :cells :ids :levels :gap :u0 :u1 :v-lo :v-hi}. :levels is each person's
   average feeling there, and :gap the widest distance between highest and lowest."
-  [curves {:keys [top cols rows min-cols] :or {top most-opposite cols (:cols grid) rows (:rows grid) min-cols 2}}]
+  [curves {:keys [top cols rows] :or {top most-apart cols (:cols grid) rows (:rows grid)}}]
   (let [vc (partial row-centre rows)
         half-row (/ 1 rows)
-        column (fn [j]
-                 (let [u (/ (+ j 0.5) cols)
-                       here (for [{:keys [id curve]} curves
-                                  :let [{:keys [u0 u1 f]} curve]
-                                  :when (<= u0 u u1)]
-                              [id (f u)])
-                       vs (map second here)]
-                   (when (seq vs)
-                     (let [lo (apply min vs) hi (apply max vs)]
-                       (when (and (> hi opposite-level) (< lo (- opposite-level)))
-                         {:j j :here here :lo lo :hi hi})))))
-        runs (->> (range cols)
-                  (map column)
-                  (partition-by nil?)
-                  (remove #(nil? (first %)))
-                  (filter #(>= (count %) min-cols)))
+        columns (vec (for [j (range cols)
+                           :let [u (/ (+ j 0.5) cols)
+                                 here (for [{:keys [id curve]} curves
+                                            :let [{:keys [u0 u1 f]} curve]
+                                            :when (<= u0 u u1)]
+                                        [id (f u)])
+                                 vs (map second here)]]
+                       (when (>= (count here) 2)
+                         (let [lo (apply min vs) hi (apply max vs)]
+                           {:j j :here here :lo lo :hi hi :gap (- hi lo)}))))
+        gap-at #(get-in columns [% :gap] -1)
+        peak? (fn [j] (and (>= (gap-at j) min-gap) (>= (gap-at j) (gap-at (dec j))) (>= (gap-at j) (gap-at (inc j)))))
+        grow (fn [taken j]
+               (let [floor (- (gap-at j) near-peak)
+                     ok? #(and (not (taken %)) (>= (gap-at %) floor))
+                     lo (loop [k j] (if (ok? (dec k)) (recur (dec k)) k))
+                     hi (loop [k j] (if (ok? (inc k)) (recur (inc k)) k))]
+                 (range lo (inc hi))))
+        runs (loop [[j & more] (sort-by #(- (gap-at %)) (filter peak? (range cols))) taken #{} runs []]
+               (cond
+                 (or (nil? j) (= top (count runs))) runs
+                 ;; A peak inside or right beside a place already striped belongs to it.
+                 (some taken [(dec j) j (inc j)]) (recur more taken runs)
+                 :else (let [run (grow taken j)]
+                         (recur more (into taken run) (conj runs (mapv columns run))))))
         area (fn [run]
                (let [by-id (reduce (fn [m [id v]] (update m id (fnil conj []) v)) {} (mapcat :here run))]
                  {:kind :apart
@@ -110,17 +125,22 @@
                                 [j r]))
                   :ids (set (keys by-id))
                   :levels (into {} (for [[id vs] by-id] [id (/ (reduce + vs) (count vs))]))
-                  :gap (apply max (map #(- (:hi %) (:lo %)) run))
+                  :gap (apply max (map :gap run))
                   :u0 (/ (:j (first run)) cols)
                   :u1 (/ (inc (:j (last run))) cols)
                   :v-lo (apply min (map :lo run))
                   :v-hi (apply max (map :hi run))}))]
-    (->> runs (map area) (sort-by #(- (:gap %))) (take top) (sort-by :u0) vec)))
+    (->> runs (map area) (sort-by :u0) vec)))
+
+(defn gap-text
+  "How far apart a striped place's highest and lowest feelings get, like \"1.55 apart, out of 2\"."
+  [{:keys [gap]}]
+  (str (.toFixed gap 2) " apart, out of 2"))
 
 (defn area-title
-  "A highlighted area's heading, like \"A low point: 3 of 4 people\" or \"Opposite feelings: 2 of 4 people\"."
+  "A highlighted area's heading, like \"A low point: 3 of 4 people\" or \"Furthest apart: 2 of 4 people\"."
   [{:keys [kind band]} n total]
-  (str (if (= kind :apart) "Opposite feelings" (band-name band))
+  (str (if (= kind :apart) "Furthest apart" (band-name band))
        ": " n " of " total " people"))
 
 (defn pins-near

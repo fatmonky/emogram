@@ -1,6 +1,6 @@
 import { expect, test, type Browser } from "@playwright/test";
 
-// The Overlay stripes the stretches where feelings are most opposite, and the export keeps the stripes.
+// The Overlay stripes the places where feelings are furthest apart, and the export keeps the stripes.
 
 const shots = "test-results/screens";
 
@@ -36,7 +36,7 @@ test("The Overlay stripes where one person is happy and another unhappy", async 
   await r.getByRole("button", { name: "Create Project" }).click();
   const invite = await r.getByLabel("Invite link").inputValue();
 
-  // Happy then fine, against unhappy then fine: opposite for the first half.
+  // Happy then fine, against unhappy then fine: furthest apart near the start.
   await finishGram(browser, invite, "apart-happy", "Hana", [
     sticky("h1", 0.05, 0.8, "Loved the team from day one"), sticky("h2", 0.4, 0.75, "Great onboarding buddy"), sticky("h3", 0.95, 0.1, "Settled"),
   ]);
@@ -47,21 +47,22 @@ test("The Overlay stripes where one person is happy and another unhappy", async 
   await r.goto(r.url() + "/overlay");
   await expect(r.getByRole("button", { name: "Hana", exact: true })).toBeVisible();
   await expect(r.locator(".board-svg rect.apart").first()).toBeVisible();
-  await expect(r.getByRole("heading", { name: "1 area close together, 1 opposite stretch" })).toBeVisible();
+  await expect(r.getByRole("heading", { name: "1 area close together, 1 furthest apart" })).toBeVisible();
   await r.screenshot({ path: `${shots}/10-overlay-apart.png`, fullPage: true });
 
-  // Click the middle of the stripes, between the two curves: highest feeling first
-  const box = (await r.locator(".board-svg").boundingBox())!;
-  await r.mouse.click(box.x + box.width * 0.22, box.y + box.height * 0.5);
+  // Click the stripes, between the two curves: highest feeling first
+  const stripe = (await r.locator(".board-svg rect.apart").nth(8).boundingBox())!;
+  await r.mouse.click(stripe.x + stripe.width / 2, stripe.y + stripe.height / 2);
   const panel = r.locator(".ov-panel");
-  await expect(panel.getByRole("heading")).toHaveText("Opposite feelings: 2 of 2 people");
+  await expect(panel.getByRole("heading")).toHaveText("Furthest apart: 2 of 2 people");
   await expect(panel.locator(".who strong")).toHaveText(["Hana", "Sam"]);
-  await expect(panel).toContainText("Still no laptop");
+  await expect(panel).toContainText("Nobody told me where to sit");
+  await expect(panel).toContainText("apart, out of 2");
   await r.screenshot({ path: `${shots}/10b-overlay-apart-open.png`, fullPage: true });
   await panel.getByRole("button", { name: "Close" }).click();
 
-  // Turning the stripes off leaves no opposite stretch
-  const stripes = r.getByLabel("Stripe the 3 most opposite stretches");
+  // Turning the stripes off leaves no far-apart place
+  const stripes = r.getByLabel("Stripe the 3 places feelings are furthest apart");
   await stripes.uncheck();
   await expect(r.locator(".board-svg rect.apart")).toHaveCount(0);
   await stripes.check();
@@ -74,9 +75,9 @@ test("The Overlay stripes where one person is happy and another unhappy", async 
   const fs = await import("node:fs/promises");
   const svg = await fs.readFile((await (await dl).path())!, "utf8");
   expect(svg).toContain("url(#apart-hatch)");
-  expect(svg).toContain("Opposite feelings: 2 of 2 people");
+  expect(svg).toContain("Furthest apart: 2 of 2 people");
   expect(svg).toContain("Nobody told me where to sit");
-  expect(svg).toContain("Purple stripes: the 3 most opposite stretches");
+  expect(svg).toContain("Purple stripes: the 3 places feelings are furthest apart");
   await r.getByRole("radio", { name: "PNG" }).check();
   await r.screenshot({ path: `${shots}/10c-overlay-apart-export.png` });
 });
