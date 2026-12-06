@@ -59,6 +59,15 @@
                      (* (- s3 s2) h (t (inc i))))))]
         {:u0 (xs 0) :u1 (xs (dec n)) :f f}))))
 
+(defn shade-path
+  "SVG path data for a peak or trough shade: up from the `base` feeling to the span's edge
+  ([[u v] ...]), along it and back down."
+  [span base g]
+  (let [[u-first] (first span) [u-last] (peek span)]
+    (str "M" (.toFixed (geo/x g u-first) 1) " " (.toFixed (geo/y g base) 1)
+         (apply str (for [[u v] span] (str "L" (.toFixed (geo/x g u) 1) " " (.toFixed (geo/y g v) 1))))
+         "L" (.toFixed (geo/x g u-last) 1) " " (.toFixed (geo/y g base) 1) "Z")))
+
 (defn curve-path
   "SVG path data for a curve drawn in the given geometry."
   ([c g] (curve-path c g 180))

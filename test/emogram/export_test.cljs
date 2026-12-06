@@ -152,3 +152,13 @@
     (let [d (js/Date. 2026 10 28)]
       (is (= "emogram-overlay-names-removed-2026-11-28.png" (export-file-name "Overlay" true "png" d)))
       (is (= "emogram-chen-wei-s-gram-2026-11-28.pdf" (export-file-name "Chen Wei's Gram" false "pdf" d))))))
+
+(deftest shades-test
+  (testing "shades the peaks green and the troughs red, only when they're switched on"
+    (let [shades {:peaks [[[0.2 0.3] [0.3 0.8] [0.4 0.3]]] :troughs [[[0.6 -0.3] [0.7 -0.9] [0.8 -0.3]]]}
+          on (build-export-svg (overlay-input :with-notes false :shades shades) measure)
+          off (build-export-svg (overlay-input :with-notes false) measure)]
+      (is (= 1 (count-of #"<path d=\"[^\"]*Z\" fill=\"#16a34a\"" on)))
+      (is (= 1 (count-of #"<path d=\"[^\"]*Z\" fill=\"#dc2626\"" on)))
+      (is (not (str/includes? off "#16a34a")))
+      (is (not (str/includes? off "#dc2626"))))))

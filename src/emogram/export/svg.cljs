@@ -4,8 +4,9 @@
   Exports always use a light palette and a system font."
   (:require [clojure.string :as str]
             [emogram.export.text :refer [clip esc fit-text wrap]]
-            [emogram.gram.curve :refer [curve-path make-curve]]
+            [emogram.gram.curve :refer [curve-path make-curve shade-path]]
             [emogram.gram.geometry :as geo]
+            [emogram.gram.regions :refer [shade-level]]
             [emogram.gram.sticky-colors :as colors]))
 
 (def export-size {:W 1400 :H 900})
@@ -13,7 +14,8 @@
 (def ^:private H (:H export-size))
 (def ^:private M 48)
 (def ^:private pal {:bg "#f4f6f9" :chart "#ffffff" :fg "#1b2030" :muted "#5b6377" :line "#d6dbe5"
-                    :grid "#e7ebf2" :ink "#2346a8" :hl "#ffc400" :apart "#7c3aed"})
+                    :grid "#e7ebf2" :ink "#2346a8" :hl "#ffc400" :apart "#7c3aed"
+                    :peak "#16a34a" :trough "#dc2626"})
 
 (def ^:private apart-pattern
   (str "<defs><pattern id=\"apart-hatch\" width=\"9\" height=\"9\" patternUnits=\"userSpaceOnUse\" patternTransform=\"rotate(45)\">"
@@ -56,7 +58,16 @@
 
 (declare region-mark)
 
-(defn- overlay-body [{:keys [legend curves regions grid numbered]} one]
+(defn- shade-paths
+  "The peak and trough shades: green above +0.25 up to the peaking curves, red below -0.25."
+  [{:keys [peaks troughs]} g]
+  (apply str
+         (for [[spans base color opacity] [[peaks shade-level (:peak pal) 0.18] [troughs (- shade-level) (:trough pal) 0.14]]
+               span spans]
+           (str "<path d=\"" (shade-path span base g) "\" fill=\"" color "\" fill-opacity=\"" opacity
+                "\" stroke=\"" color "\" stroke-opacity=\"0.6\" stroke-width=\"1.5\"/>"))))
+
+(defn- overlay-body [{:keys [legend curves regions grid numbered shades]} one]
   (let [col-w (/ (- W (* 2 M)) 3)
         ly (+ M 84)
         g (panel-geom (+ ly (* (js/Math.ceil (/ (count legend) 3)) 26) 2) (- H 46))
@@ -72,6 +83,7 @@
                  legend))
      (when (some #(= :apart (:kind %)) regions) apart-pattern)
      (axes g "Each person's own start" one)
+     (shade-paths shades g)
      (apply str (for [reg regions [j r] (:cells reg)]
                   (str "<rect x=\"" (fx (+ (:l g) (* j cw))) "\" y=\"" (fx (+ (:t g) (* r ch))) "\" width=\"" (fx (+ cw 0.5))
                        "\" height=\"" (fx (+ ch 0.5))

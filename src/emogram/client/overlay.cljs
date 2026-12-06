@@ -1,6 +1,7 @@
 (ns emogram.client.overlay
   "The Overlay: every completed Gram layered, with yellow highlights where many curves pass
-  close together and purple stripes on the few places where feelings are furthest apart. Click a highlight to see who is there and what they said, or any dot to read
+  close together, purple stripes on the few places where feelings are furthest apart, and
+  optional green and red shades over everyone's peaks and troughs. Click a highlight to see who is there and what they said, or any dot to read
   that one Sticky."
   (:require ["react" :as react]
             [clojure.string :as str]
@@ -9,7 +10,7 @@
             [emogram.client.gram.view :refer [color-picker use-sticky-colors]]
             [emogram.client.router :refer [link]]
             [emogram.client.ui :as ui]
-            [emogram.gram.curve :refer [curve-path make-curve]]
+            [emogram.gram.curve :refer [curve-path make-curve shade-path]]
             [emogram.gram.geometry :as geo]
             [emogram.gram.palette :refer [color-for interviewee-colors]]
             [emogram.gram.regions :as regions]
@@ -150,6 +151,8 @@
         [threshold set-threshold] (react/useState (min 4 (max 2 (js/Math.ceil (* (count people) 0.6)))))
         [closeness set-closeness] (react/useState "close")
         [apart-on set-apart-on] (react/useState true)
+        [peaks-on set-peaks-on] (react/useState false)
+        [troughs-on set-troughs-on] (react/useState false)
         [anon set-anon] (react/useState false)
         ;; While an area is open its highlights are frozen, so switching people off only changes the list.
         [open set-open] (react/useState nil)
@@ -168,6 +171,12 @@
                                         (when apart-on (regions/compute-furthest curves {})))
                                   [])))
                             #js [base on thr closeness apart-on])
+        shades (react/useMemo (fn []
+                                (when (or peaks-on troughs-on)
+                                  (cond-> (regions/compute-shades (for [p with-curves] {:id (:user-id p) :curve (:curve p)}))
+                                    (not peaks-on) (assoc :peaks [])
+                                    (not troughs-on) (assoc :troughs []))))
+                              #js [base on peaks-on troughs-on])
         shown-regions (or (:regions open) live)
         sel (when open (nth (:regions open) (:index open)))
         name (fn [p] (if anon (:anon-name p) (:display-name p)))
@@ -199,12 +208,14 @@
                                       :title (str "Overlay: " (count with-curves) " Gram" (when (not= 1 (count with-curves)) "s"))
                                       :subtitle (str project-name " · Yellow: at least " thr " people " closeness
                                                      (when apart-on (str " · Purple stripes: the " regions/most-apart " places feelings are furthest apart"))
+                                                     (when peaks-on " · Green: every peak")
+                                                     (when troughs-on " · Red: every trough")
                                                      " · Each Gram runs from that person's own start to now")
                                       :anon a :exported-on (ui/today)
                                       :legend (for [p with-curves] {:label (if a (:anon-name p) (:display-name p)) :color (:color p)
                                                                     :start (if (str/blank? (:start-label p)) "—" (:start-label p))})
                                       :curves (for [p with-curves] {:color (:color p) :pins (:stickies p)})
-                                      :regions shown-regions :grid regions/grid
+                                      :regions shown-regions :grid regions/grid :shades shades
                                       :highlights (export-highlights shown-regions with-curves colors a)})}]
                           (for [p people]
                             {:key (:user-id p) :label (str (:display-name p) "'s Gram") :anon-allowed true
@@ -250,6 +261,12 @@
         [:label.check {:style {:align-items "center"}}
          [:input {:type "checkbox" :checked apart-on :on-change #(do (set-apart-on (.. % -target -checked)) (set-open nil))}]
          [:span.apart-key {:aria-hidden "true"}] (str " Stripe the " regions/most-apart " places feelings are furthest apart")]
+        [:label.check {:style {:align-items "center"} :title "Every stretch where a curve rises above +0.25 and turns back down"}
+         [:input {:type "checkbox" :checked peaks-on :on-change #(set-peaks-on (.. % -target -checked))}]
+         [:span.shade-key.peak {:aria-hidden "true"}] " Shade the peaks"]
+        [:label.check {:style {:align-items "center"} :title "Every stretch where a curve falls below -0.25 and turns back up"}
+         [:input {:type "checkbox" :checked troughs-on :on-change #(set-troughs-on (.. % -target -checked))}]
+         [:span.shade-key.trough {:aria-hidden "true"}] " Shade the troughs"]
         [:span.spacer]
         [:label.check {:style {:align-items "center"}}
          [:input {:type "checkbox" :checked anon :on-change #(set-anon (.. % -target -checked))}] " Hide names"]
@@ -263,6 +280,10 @@
             [:rect.apart-bg {:width 8 :height 8}]
             [:rect.apart-stripe {:width 3 :height 8}]]]
           [overlay-axes]
+          (for [[i span] (map-indexed vector (:peaks shades))]
+            ^{:key (str "p" i)} [:path.shade.peak {:d (shade-path span regions/shade-level g)}])
+          (for [[i span] (map-indexed vector (:troughs shades))]
+            ^{:key (str "t" i)} [:path.shade.trough {:d (shade-path span (- regions/shade-level) g)}])
           (for [[i reg] (map-indexed vector shown-regions)
                 [j r] (:cells reg)]
             ^{:key (str i "-" j "-" r)} [:rect {:class (if (= :apart (:kind reg)) "apart" "hot") :x (+ (:l g) (* j cw)) :y (+ (:t g) (* r ch)) :width (+ cw 0.4) :height (+ ch 0.4)}])
