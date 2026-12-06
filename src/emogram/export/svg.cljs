@@ -4,9 +4,8 @@
   Exports always use a light palette and a system font."
   (:require [clojure.string :as str]
             [emogram.export.text :refer [clip esc fit-text wrap]]
-            [emogram.gram.curve :refer [curve-path make-curve shade-path]]
+            [emogram.gram.curve :refer [curve-path make-curve]]
             [emogram.gram.geometry :as geo]
-            [emogram.gram.regions :refer [shade-level]]
             [emogram.gram.sticky-colors :as colors]))
 
 (def export-size {:W 1400 :H 900})
@@ -58,16 +57,23 @@
 
 (declare region-mark)
 
-(defn- shade-paths
-  "The peak and trough shades: green above +0.25 up to the peaking curves, red below -0.25."
-  [{:keys [peaks troughs]} g]
-  (apply str
-         (for [[spans base color opacity] [[peaks shade-level (:peak pal) 0.18] [troughs (- shade-level) (:trough pal) 0.14]]
-               span spans]
-           (str "<path d=\"" (shade-path span base g) "\" fill=\"" color "\" fill-opacity=\"" opacity
-                "\" stroke=\"" color "\" stroke-opacity=\"0.6\" stroke-width=\"1.5\"/>"))))
+(defn- band-pattern
+  "Horizontal stripes for the band over everyone's highest (`:peaks`) or lowest (`:troughs`) moment."
+  [kind]
+  (let [c ((if (= kind :peaks) :peak :trough) pal)]
+    (str "<defs><pattern id=\"" (name kind) "-hatch\" width=\"9\" height=\"9\" patternUnits=\"userSpaceOnUse\">"
+         "<rect width=\"9\" height=\"9\" fill=\"" c "\" fill-opacity=\"0.07\"/>"
+         "<rect width=\"9\" height=\"3\" fill=\"" c "\" fill-opacity=\"0.3\"/></pattern></defs>")))
 
-(defn- overlay-body [{:keys [legend curves regions grid numbered shades]} one]
+(defn- kind-color
+  "An area's outline and number colour: dark for close together, purple for furthest apart,
+  green and red for the highest and lowest bands."
+  [kind]
+  (case kind :apart (:apart pal) :peaks (:peak pal) :troughs (:trough pal) (:fg pal)))
+
+(defn- band? [{:keys [kind]}] (contains? #{:peaks :troughs} kind))
+
+(defn- overlay-body [{:keys [legend curves regions grid numbered]} one]
   (let [col-w (/ (- W (* 2 M)) 3)
         ly (+ M 84)
         g (panel-geom (+ ly (* (js/Math.ceil (/ (count legend) 3)) 26) 2) (- H 46))
@@ -82,13 +88,15 @@
                           (T (+ px 22) py 15 (:fg pal) (one (str label " · starts \"" start "\"") 15 (- col-w 36))))))
                  legend))
      (when (some #(= :apart (:kind %)) regions) apart-pattern)
+     (apply str (for [k [:peaks :troughs] :when (some #(= k (:kind %)) regions)] (band-pattern k)))
      (axes g "Each person's own start" one)
-     (shade-paths shades g)
-     (apply str (for [reg regions [j r] (:cells reg)]
+     ;; Bands first, under the other areas
+     (apply str (for [reg (sort-by (comp not band?) regions) [j r] (:cells reg)]
                   (str "<rect x=\"" (fx (+ (:l g) (* j cw))) "\" y=\"" (fx (+ (:t g) (* r ch))) "\" width=\"" (fx (+ cw 0.5))
                        "\" height=\"" (fx (+ ch 0.5))
-                       (if (= :apart (:kind reg))
-                         "\" fill=\"url(#apart-hatch)\"/>"
+                       (case (:kind reg)
+                         :apart "\" fill=\"url(#apart-hatch)\"/>"
+                         (:peaks :troughs) (str "\" fill=\"url(#" (name (:kind reg)) "-hatch)\"/>")
                          (str "\" fill=\"" (:hl pal) "\" fill-opacity=\"0.38\"/>")))))
      (apply str (for [{:keys [color pins]} curves]
                   (str (when-let [c (make-curve pins)]
@@ -107,9 +115,9 @@
 (def ^:private note-max-lines 16)
 
 (defn- badge
-  "An area's number in a circle: dark for close together, purple for furthest apart."
+  "An area's number in a circle, in its kind's colour."
   [cx cy n & [kind]]
-  (str "<circle cx=\"" (fx cx) "\" cy=\"" (fx cy) "\" r=\"13\" fill=\"" (if (= :apart kind) (:apart pal) (:fg pal)) "\" stroke=\"#ffffff\" stroke-width=\"2\"/>"
+  (str "<circle cx=\"" (fx cx) "\" cy=\"" (fx cy) "\" r=\"13\" fill=\"" (kind-color kind) "\" stroke=\"#ffffff\" stroke-width=\"2\"/>"
        "<text x=\"" (fx cx) "\" y=\"" (fx (+ cy 5)) "\" font-family=\"" export-font "\" font-size=\"14\" font-weight=\"700\" fill=\"#ffffff\" text-anchor=\"middle\">" n "</text>"))
 
 (defn- region-mark
@@ -127,7 +135,7 @@
                             (when-not (has? [(inc j) r]) (str "M" px2 " " py "V" py2)))))
         top (apply min (map second cells))
         left (apply min (for [[j r] cells :when (= r top)] j))]
-    (str "<path d=\"" edges "\" fill=\"none\" stroke=\"" (if (= :apart kind) (:apart pal) (:fg pal)) "\" stroke-width=\"1.6\"/>"
+    (str "<path d=\"" edges "\" fill=\"none\" stroke=\"" (kind-color kind) "\" stroke-width=\"1.6\"/>"
          (badge (geo/clamp (cx left) (+ (:l g) 14) (- (:r g) 14)) (geo/clamp (cy top) (+ (:top g) 14) (- (:bottom g) 14)) n kind))))
 
 (defn- header-row
@@ -198,7 +206,7 @@
                highlights)))
 
 (def ^:private list-intro
-  "Each number matches an outlined area on the chart: yellow where people feel alike, purple stripes where feelings are furthest apart.")
+  "Numbers match outlined areas: yellow where people feel alike, purple where feelings are furthest apart, green and red at each person's highest and lowest.")
 
 (defn- draw-rows [rows y0]
   (first (reduce (fn [[out y] {:keys [h draw header]}]

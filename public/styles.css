@@ -22,8 +22,8 @@
   --paper: #ffe98a; --paper-edge: #e8cf5c; --paper-ink: #3a3000;
   --hl: rgba(255, 196, 0, 0.38); --hl-edge: #1b2030;
   --apart: rgba(124, 58, 237, 0.10); --apart-stripe: rgba(124, 58, 237, 0.42);
-  --peak: rgba(22, 163, 74, 0.18); --peak-edge: rgba(22, 163, 74, 0.6);
-  --trough: rgba(220, 38, 38, 0.14); --trough-edge: rgba(220, 38, 38, 0.55);
+  --peak: rgba(22, 163, 74, 0.08); --peak-edge: rgba(22, 163, 74, 0.32);
+  --trough: rgba(220, 38, 38, 0.07); --trough-edge: rgba(220, 38, 38, 0.28);
   --danger: #b42318; --danger-soft: rgba(180, 35, 24, 0.08); --ok: #1f7a4d;
   --display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
   --body: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -37,8 +37,8 @@
     --paper: #f2db6c; --paper-edge: #c9b24a; --paper-ink: #2a2300;
     --hl: rgba(255, 200, 40, 0.26); --hl-edge: #e6e9f1;
     --apart: rgba(178, 140, 255, 0.10); --apart-stripe: rgba(178, 140, 255, 0.45);
-    --peak: rgba(74, 222, 128, 0.16); --peak-edge: rgba(74, 222, 128, 0.55);
-    --trough: rgba(248, 113, 113, 0.14); --trough-edge: rgba(248, 113, 113, 0.55);
+    --peak: rgba(74, 222, 128, 0.07); --peak-edge: rgba(74, 222, 128, 0.3);
+    --trough: rgba(248, 113, 113, 0.07); --trough-edge: rgba(248, 113, 113, 0.3);
     --danger: #ff8a80; --danger-soft: rgba(255, 138, 128, 0.1); --ok: #6fd3a0;
     color-scheme: dark;
   }
@@ -244,12 +244,15 @@ dialog.walkthrough::backdrop { background: rgba(10, 12, 20, 0.55); }
 .board-svg .apart { fill: url(#apart-hatch); }
 .board-svg .apart-bg { fill: var(--apart); }
 .board-svg .apart-stripe { fill: var(--apart-stripe); }
-.board-svg .shade { pointer-events: none; stroke-width: 1.5; }
-.board-svg .shade.peak { fill: var(--peak); stroke: var(--peak-edge); }
-.board-svg .shade.trough { fill: var(--trough); stroke: var(--trough-edge); }
-.shade-key { display: inline-block; width: 14px; height: 14px; border-radius: 3px; flex: none; }
-.shade-key.peak { background: var(--peak); border: 1.5px solid var(--peak-edge); }
-.shade-key.trough { background: var(--trough); border: 1.5px solid var(--trough-edge); }
+.board-svg .peaks { fill: url(#peaks-hatch); }
+.board-svg .troughs { fill: url(#troughs-hatch); }
+.board-svg .peaks-bg { fill: var(--peak); }
+.board-svg .peaks-stripe { fill: var(--peak-edge); }
+.board-svg .troughs-bg { fill: var(--trough); }
+.board-svg .troughs-stripe { fill: var(--trough-edge); }
+.band-key { display: inline-block; width: 14px; height: 14px; border-radius: 3px; flex: none; }
+.band-key.peaks { background: repeating-linear-gradient(0deg, var(--peak-edge) 0 3px, var(--peak) 3px 8px); }
+.band-key.troughs { background: repeating-linear-gradient(0deg, var(--trough-edge) 0 3px, var(--trough) 3px 8px); }
 .apart-key { display: inline-block; width: 14px; height: 14px; border-radius: 3px; flex: none;
   background: repeating-linear-gradient(45deg, var(--apart-stripe) 0 3px, var(--apart) 3px 8px); }
 .ov-pin { cursor: pointer; outline: none; }

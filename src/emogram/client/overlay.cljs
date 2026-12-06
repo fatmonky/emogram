@@ -1,7 +1,7 @@
 (ns emogram.client.overlay
   "The Overlay: every completed Gram layered, with yellow highlights where many curves pass
   close together, purple stripes on the few places where feelings are furthest apart, and
-  optional green and red shades over everyone's peaks and troughs. Click a highlight to see who is there and what they said, or any dot to read
+  optional green and red bands over everyone's highest and lowest moments. Click a highlight to see who is there and what they said, or any dot to read
   that one Sticky."
   (:require ["react" :as react]
             [clojure.string :as str]
@@ -10,7 +10,7 @@
             [emogram.client.gram.view :refer [color-picker use-sticky-colors]]
             [emogram.client.router :refer [link]]
             [emogram.client.ui :as ui]
-            [emogram.gram.curve :refer [curve-path make-curve shade-path]]
+            [emogram.gram.curve :refer [curve-path make-curve]]
             [emogram.gram.geometry :as geo]
             [emogram.gram.palette :refer [color-for interviewee-colors]]
             [emogram.gram.regions :as regions]
@@ -73,9 +73,25 @@
      [link {:class "small" :href (str "/r/p/" project-id "/gram/" (:gram-id person))} (str "Open " (name person) "'s Gram")]]))
 
 (defn- in-order
-  "The people in an area, highest feeling first for a far-apart one."
+  "The people in an area: highest feeling first for a far-apart place or the highest points,
+  lowest first for the lowest points."
   [reg people]
-  (if (= :apart (:kind reg)) (sort-by #(- (get (:levels reg) (:user-id %) 0)) people) people))
+  (let [level #(get (:levels reg) (:user-id %) 0)]
+    (case (:kind reg)
+      (:apart :peaks) (sort-by #(- (level %)) people)
+      :troughs (sort-by level people)
+      people)))
+
+(defn- band-kind? [reg] (contains? #{:peaks :troughs} (:kind reg)))
+
+(defn- area-detail
+  "What an area covers, under its heading."
+  [reg]
+  (case (:kind reg)
+    :peaks "Each person's highest moment, highest first"
+    :troughs "Each person's lowest moment, lowest first"
+    (str "About " (js/Math.round (* (:u0 reg) 100)) "–" (js/Math.round (* (:u1 reg) 100))
+         "% of the way from each person's start to now")))
 
 (defn- level-text [v] (str (if (>= v 0) "+" "") (.toFixed v 2)))
 
@@ -84,21 +100,21 @@
         shown (filter #(on (:user-id %)) in-area)
         off (remove #(on (:user-id %)) in-area)
         total (count (filter #(on (:user-id %)) people))
-        apart (= :apart (:kind reg))]
+        apart (= :apart (:kind reg))
+        ranked (regions/ranked-kinds (:kind reg))]
     [:<>
      [:h3 (regions/area-title reg (count shown) total)]
-     [:p.small.muted (str "About " (js/Math.round (* (:u0 reg) 100)) "–" (js/Math.round (* (:u1 reg) 100))
-                          "% of the way from each person's start to now. "
+     [:p.small.muted (str (area-detail reg) ". "
                           (when apart (str "Highest and lowest are " (regions/gap-text reg) ". Highest feeling first, with each person's average here. ")))
       [:button.btn.quiet.small {:type "button" :on-click on-close} "Close"]]
      (for [p shown
-           :let [near (regions/pins-near reg (:stickies p))]]
+           :let [near (regions/pins-near reg (:user-id p) (:stickies p))]]
        ^{:key (:user-id p)}
        [:div.who
         [:div.row {:style {:gap 8}}
          [swatch (:color p)]
          [:strong (name p)]
-         (when apart [:span.mono.small (level-text (get (:levels reg) (:user-id p) 0))])
+         (when ranked [:span.mono.small (level-text (get (:levels reg) (:user-id p) 0))])
          [:span.small.muted (str "starts \"" (if (str/blank? (:start-label p)) "—" (:start-label p)) "\"")]
          [link {:class "small" :href (str "/r/p/" project-id "/gram/" (:gram-id p))} "Open Gram"]]
         (if (seq near)
@@ -116,16 +132,14 @@
             {:n (inc i)
              :kind (:kind reg)
              :title (regions/area-title reg (count here) (count visible))
-             :detail (str "About " (js/Math.round (* (:u0 reg) 100)) "–" (js/Math.round (* (:u1 reg) 100))
-                          "% of the way from each person's start to now"
-                          (when (= :apart (:kind reg)) (str " · " (regions/gap-text reg))))
+             :detail (str (area-detail reg) (when (= :apart (:kind reg)) (str " · " (regions/gap-text reg))))
              :people (for [p here]
                        {:label (str (if anon (:anon-name p) (:display-name p))
-                                    (when (= :apart (:kind reg)) (str " " (level-text (get (:levels reg) (:user-id p) 0)))))
+                                    (when (regions/ranked-kinds (:kind reg)) (str " " (level-text (get (:levels reg) (:user-id p) 0)))))
                         :color (:color p)
                         :notes (if (:pins-only p)
                                  []
-                                 (for [s (sort-by :u (regions/pins-near reg (:stickies p)))
+                                 (for [s (sort-by :u (regions/pins-near reg (:user-id p) (:stickies p)))
                                        :when (not (str/blank? (:text s)))]
                                    {:text (:text s) :color (get-in colors [(:gram-id p) (:id s)])}))})}))
         shown-regions)))
@@ -164,19 +178,18 @@
         max-thr (max 2 (count with-curves))
         thr (min threshold max-thr)
         live (react/useMemo (fn []
-                              (let [curves (for [p with-curves] {:id (:user-id p) :curve (:curve p)})]
-                                (if (>= (count curves) 2)
-                                  (into (mapv #(assoc % :kind :close)
-                                              (regions/compute-regions curves {:threshold thr :closeness (regions/closeness closeness)}))
-                                        (when apart-on (regions/compute-furthest curves {})))
-                                  [])))
-                            #js [base on thr closeness apart-on])
-        shades (react/useMemo (fn []
-                                (when (or peaks-on troughs-on)
-                                  (cond-> (regions/compute-shades (for [p with-curves] {:id (:user-id p) :curve (:curve p)}))
-                                    (not peaks-on) (assoc :peaks [])
-                                    (not troughs-on) (assoc :troughs []))))
-                              #js [base on peaks-on troughs-on])
+                              (let [curves (for [p with-curves] {:id (:user-id p) :curve (:curve p)})
+                                    bands (when (or peaks-on troughs-on)
+                                            (filter #(if (= :peaks (:kind %)) peaks-on troughs-on)
+                                                    (regions/compute-extremes (for [p visible] {:id (:user-id p) :pins (:stickies p)}) {})))]
+                                ;; The bands come last, so a click inside a smaller area opens that area.
+                                (-> (if (>= (count curves) 2)
+                                      (into (mapv #(assoc % :kind :close)
+                                                  (regions/compute-regions curves {:threshold thr :closeness (regions/closeness closeness)}))
+                                            (when apart-on (regions/compute-furthest curves {})))
+                                      [])
+                                    (into bands))))
+                            #js [base on thr closeness apart-on peaks-on troughs-on])
         shown-regions (or (:regions open) live)
         sel (when open (nth (:regions open) (:index open)))
         name (fn [p] (if anon (:anon-name p) (:display-name p)))
@@ -208,14 +221,14 @@
                                       :title (str "Overlay: " (count with-curves) " Gram" (when (not= 1 (count with-curves)) "s"))
                                       :subtitle (str project-name " · Yellow: at least " thr " people " closeness
                                                      (when apart-on (str " · Purple stripes: the " regions/most-apart " places feelings are furthest apart"))
-                                                     (when peaks-on " · Green: every peak")
-                                                     (when troughs-on " · Red: every trough")
+                                                     (when peaks-on " · Green band: each person's highest moment")
+                                                     (when troughs-on " · Red band: each person's lowest moment")
                                                      " · Each Gram runs from that person's own start to now")
                                       :anon a :exported-on (ui/today)
                                       :legend (for [p with-curves] {:label (if a (:anon-name p) (:display-name p)) :color (:color p)
                                                                     :start (if (str/blank? (:start-label p)) "—" (:start-label p))})
                                       :curves (for [p with-curves] {:color (:color p) :pins (:stickies p)})
-                                      :regions shown-regions :grid regions/grid :shades shades
+                                      :regions shown-regions :grid regions/grid
                                       :highlights (export-highlights shown-regions with-curves colors a)})}]
                           (for [p people]
                             {:key (:user-id p) :label (str (:display-name p) "'s Gram") :anon-allowed true
@@ -261,12 +274,12 @@
         [:label.check {:style {:align-items "center"}}
          [:input {:type "checkbox" :checked apart-on :on-change #(do (set-apart-on (.. % -target -checked)) (set-open nil))}]
          [:span.apart-key {:aria-hidden "true"}] (str " Stripe the " regions/most-apart " places feelings are furthest apart")]
-        [:label.check {:style {:align-items "center"} :title "Every stretch where a curve rises above +0.25 and turns back down"}
-         [:input {:type "checkbox" :checked peaks-on :on-change #(set-peaks-on (.. % -target -checked))}]
-         [:span.shade-key.peak {:aria-hidden "true"}] " Shade the peaks"]
-        [:label.check {:style {:align-items "center"} :title "Every stretch where a curve falls below -0.25 and turns back up"}
-         [:input {:type "checkbox" :checked troughs-on :on-change #(set-troughs-on (.. % -target -checked))}]
-         [:span.shade-key.trough {:aria-hidden "true"}] " Shade the troughs"]
+        [:label.check {:style {:align-items "center"}}
+         [:input {:type "checkbox" :checked peaks-on :on-change #(do (set-peaks-on (.. % -target -checked)) (set-open nil))}]
+         [:span.band-key.peaks {:aria-hidden "true"}] " Band everyone's highest point"]
+        [:label.check {:style {:align-items "center"}}
+         [:input {:type "checkbox" :checked troughs-on :on-change #(do (set-troughs-on (.. % -target -checked)) (set-open nil))}]
+         [:span.band-key.troughs {:aria-hidden "true"}] " Band everyone's lowest point"]
         [:span.spacer]
         [:label.check {:style {:align-items "center"}}
          [:input {:type "checkbox" :checked anon :on-change #(set-anon (.. % -target -checked))}] " Hide names"]
@@ -278,15 +291,17 @@
           [:defs
            [:pattern {:id "apart-hatch" :width 8 :height 8 :pattern-units "userSpaceOnUse" :pattern-transform "rotate(45)"}
             [:rect.apart-bg {:width 8 :height 8}]
-            [:rect.apart-stripe {:width 3 :height 8}]]]
+            [:rect.apart-stripe {:width 3 :height 8}]]
+           (for [k ["peaks" "troughs"]]
+             ^{:key k}
+             [:pattern {:id (str k "-hatch") :width 8 :height 8 :pattern-units "userSpaceOnUse"}
+              [:rect {:class (str k "-bg") :width 8 :height 8}]
+              [:rect {:class (str k "-stripe") :width 8 :height 3}]])]
           [overlay-axes]
-          (for [[i span] (map-indexed vector (:peaks shades))]
-            ^{:key (str "p" i)} [:path.shade.peak {:d (shade-path span regions/shade-level g)}])
-          (for [[i span] (map-indexed vector (:troughs shades))]
-            ^{:key (str "t" i)} [:path.shade.trough {:d (shade-path span (- regions/shade-level) g)}])
-          (for [[i reg] (map-indexed vector shown-regions)
+          ;; Bands first, under the other areas
+          (for [[i reg] (sort-by (comp not band-kind? second) (map-indexed vector shown-regions))
                 [j r] (:cells reg)]
-            ^{:key (str i "-" j "-" r)} [:rect {:class (if (= :apart (:kind reg)) "apart" "hot") :x (+ (:l g) (* j cw)) :y (+ (:t g) (* r ch)) :width (+ cw 0.4) :height (+ ch 0.4)}])
+            ^{:key (str i "-" j "-" r)} [:rect {:class (case (:kind reg) :apart "apart" :peaks "peaks" :troughs "troughs" "hot") :x (+ (:l g) (* j cw)) :y (+ (:t g) (* r ch)) :width (+ cw 0.4) :height (+ ch 0.4)}])
           (when sel [:path.sel-edge {:d (outline sel)}])
           (for [p visible]
             ^{:key (:user-id p)}
@@ -321,15 +336,25 @@
            (not sel)
            [:<>
             (let [{close :close far :apart} (group-by :kind shown-regions)
+                  bands (set (keep #(#{:peaks :troughs} (:kind %)) shown-regions))
                   n (fn [k one many] (str k " " (if (= 1 k) one many)))]
-              [:h3 (cond
-                     (empty? shown-regions) "No highlighted areas"
-                     (empty? far) (n (count close) "area close together" "areas close together")
-                     (empty? close) (n (count far) "place furthest apart" "places furthest apart")
-                     :else (str (n (count close) "area" "areas") " close together, " (count far) " furthest apart"))])
+              [:h3 (if (empty? shown-regions)
+                     "No highlighted areas"
+                     (str/join ", " (cond-> []
+                                      (seq close) (conj (n (count close) "area close together" "areas close together"))
+                                      (seq far) (conj (if (seq close)
+                                                        (str (count far) " furthest apart")
+                                                        (n (count far) "place furthest apart" "places furthest apart")))
+                                      (= bands #{:peaks :troughs}) (conj "highest and lowest points")
+                                      (= bands #{:peaks}) (conj "highest points")
+                                      (= bands #{:troughs}) (conj "lowest points"))))])
             [:p.small.muted
              (cond
-               (seq shown-regions) "Click a yellow area to see who feels alike there, or a purple striped one, where the highest and lowest feelings are furthest apart, to see who feels what, highest first. Click any dot to read that one Sticky."
+               (seq shown-regions) (str (when (seq (remove band-kind? shown-regions))
+                                          "Click a yellow area to see who feels alike there, or a purple striped one, where the highest and lowest feelings are furthest apart, to see who feels what, highest first. ")
+                                        (when (some band-kind? shown-regions)
+                                          "Click the green band for each person's highest moment, or the red band for their lowest, with the Sticky there. ")
+                                        "Click any dot to read that one Sticky.")
                (< (count with-curves) 2) "Highlights appear once at least two people with a curve are switched on. Click any dot to read its Sticky."
                :else (str "No spot has " thr " or more curves close together"
                           (when apart-on (str ", and nowhere are feelings " regions/min-gap " or more apart"))
