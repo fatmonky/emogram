@@ -2,7 +2,7 @@
   (:require [cljs.test :refer [deftest is testing]]
             [emogram.gram.curve :refer [make-curve]]
             [emogram.gram.doc :as doc]
-            [emogram.gram.regions :refer [area-title band compute-furthest compute-regions compute-shades gap-text pins-near]]
+            [emogram.gram.regions :refer [area-title band compute-furthest compute-extremes compute-regions gap-text pins-near]]
             [emogram.gram.sticky-colors :as colors]))
 
 (defn- close? [a b] (< (js/Math.abs (- a b)) 1e-6))
@@ -54,7 +54,7 @@
 
     (testing "pins-near keeps notes close to the area in time and height"
       (is (= [{:u 0.2 :v -0.6}]
-             (pins-near (first low) [{:u 0.2 :v -0.6} {:u 0.2 :v 0.8} {:u 0.9 :v -0.6}])))))
+             (pins-near (first low) nil [{:u 0.2 :v -0.6} {:u 0.2 :v 0.8} {:u 0.9 :v -0.6}])))))
 
   (testing "highlights nothing when too few curves agree"
     (is (= [] (compute-regions curves {:threshold 6 :closeness 0.15})))))
@@ -82,7 +82,7 @@
 
     (testing "lists every Sticky in that stretch, high or low"
       (is (= [{:u 0.05 :v 0.8} {:u 0.06 :v -0.8}]
-             (pins-near area [{:u 0.05 :v 0.8} {:u 0.06 :v -0.8} {:u 0.97 :v 0}])))))
+             (pins-near area nil [{:u 0.05 :v 0.8} {:u 0.06 :v -0.8} {:u 0.97 :v 0}])))))
 
   (testing "has no hard limit: two happy people, one happier, still get a stripe"
     (let [[a :as areas] (compute-furthest [{:id "x" :curve (curve [[0 0.9] [0.5 0.9] [1 0.9]])}
@@ -112,30 +112,34 @@
       (doseq [[dip a] (map vector [0.1 0.65 0.9] top)]
         (is (<= (:u0 a) dip (:u1 a)) "each stripe sits on its dip")))))
 
-(deftest compute-shades-test
-  (let [hill {:id "h" :curve (curve [[0 0] [0.3 0.8] [0.6 0]])}
-        small {:id "s" :curve (curve [[0.1 0] [0.25 0.5] [0.5 0]])}
-        dip {:id "d" :curve (curve [[0.4 0] [0.7 -0.9] [1 0]])}
-        climber {:id "c" :curve (curve [[0 0] [1 0.9]])}
-        wobble {:id "w" :curve (curve [[0 0] [0.2 0.2] [0.4 0] [0.6 -0.2] [0.8 0]])}
-        {:keys [peaks troughs]} (compute-shades [hill small dip climber wobble])
-        at (fn [span u] (some (fn [[su v]] (when (close? su u) v)) span))]
-    (testing "one peak shade over the two hills, which overlap in time, and one trough shade"
-      (is (= 1 (count peaks)))
-      (is (= 1 (count troughs))))
-    (testing "the peak shade reaches the higher hill's top and stays above +0.25"
-      (let [[span] peaks]
-        (is (close? 0.8 (at span 0.3)))
-        (is (every? (fn [[_ v]] (> v 0.25)) span))
-        (is (< 0 (ffirst span) 0.25))
-        (is (< 0.3 (first (peek span)) 0.6))))
-    (testing "the trough shade reaches the dip's bottom"
-      (is (close? -0.9 (at (first troughs) 0.7))))
-    (testing "a curve still climbing at its end has no peak, and small wobbles near neutral don't count"
-      (is (every? (fn [[u]] (< u 0.6)) (first peaks)))
-      (is (every? (fn [[u]] (> u 0.4)) (first troughs))))
-    (testing "nothing to shade without curves"
-      (is (= {:peaks [] :troughs []} (compute-shades []))))))
+(deftest compute-extremes-test
+  (let [pin (fn [id u v] {:id id :u u :v v})
+        people [{:id "pj" :pins [(pin "p1" 0.1 0.3) (pin "p2" 0.5 -0.92) (pin "p3" 0.95 0.9)]}
+                {:id "lee" :pins [(pin "l1" 0.2 0.49) (pin "l2" 0.6 -0.97)]}
+                {:id "ys" :pins [(pin "y1" 0.3 0.4) (pin "y2" 0.7 -0.35)]}
+                {:id "none" :pins []}]
+        [peaks troughs] (compute-extremes people {})]
+    (testing "one band over everyone's highest moment and one over their lowest, across the whole chart"
+      (is (= :peaks (:kind peaks)))
+      (is (= {"pj" 0.9 "lee" 0.49 "ys" 0.4} (:levels peaks)))
+      (is (= {"pj" "p3" "lee" "l1" "ys" "y1"} (:pins peaks)))
+      (is (= {"pj" -0.92 "lee" -0.97 "ys" -0.35} (:levels troughs)))
+      (is (= [0 1] [(:u0 peaks) (:u1 peaks)]))
+      (is (= #{"pj" "lee" "ys"} (:ids peaks)) "nobody without pins"))
+    (testing "a band spans from the lowest high to the highest, a row wider each side"
+      (is (close? (- 0.4 (/ 1 24)) (:v-lo peaks)))
+      (is (close? (+ 0.9 (/ 1 24)) (:v-hi peaks)))
+      (is (close? -1 (:v-lo troughs)) "never past the unhappy face")
+      (is (= (set (range 48)) (set (map first (:cells peaks)))) "every column")
+      (is (every? (fn [[_ r]] (<= 0.35 (- 1 (/ (* (+ r 0.5) 2) 24)) 0.95)) (:cells peaks))))
+    (testing "a band's note is the Sticky at that person's high or low"
+      (is (= [(pin "l1" 0.2 0.49)] (pins-near peaks "lee" (:pins (second people)))))
+      (is (= [(pin "y2" 0.7 -0.35)] (pins-near troughs "ys" (:pins (nth people 2))))))
+    (testing "titles"
+      (is (= "Highest points: 3 of 3 people" (area-title peaks 3 3)))
+      (is (= "Lowest points: 2 of 3 people" (area-title troughs 2 3))))
+    (testing "nothing without pins"
+      (is (= [] (compute-extremes [{:id "none" :pins []}] {}))))))
 
 (deftest sticky-colors-test
   (testing "stores yellow as no entry, so the default needs no data"

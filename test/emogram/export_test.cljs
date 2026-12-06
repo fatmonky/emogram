@@ -153,12 +153,28 @@
       (is (= "emogram-overlay-names-removed-2026-11-28.png" (export-file-name "Overlay" true "png" d)))
       (is (= "emogram-chen-wei-s-gram-2026-11-28.pdf" (export-file-name "Chen Wei's Gram" false "pdf" d))))))
 
-(deftest shades-test
-  (testing "shades the peaks green and the troughs red, only when they're switched on"
-    (let [shades {:peaks [[[0.2 0.3] [0.3 0.8] [0.4 0.3]]] :troughs [[[0.6 -0.3] [0.7 -0.9] [0.8 -0.3]]]}
-          on (build-export-svg (overlay-input :with-notes false :shades shades) measure)
-          off (build-export-svg (overlay-input :with-notes false) measure)]
-      (is (= 1 (count-of #"<path d=\"[^\"]*Z\" fill=\"#16a34a\"" on)))
-      (is (= 1 (count-of #"<path d=\"[^\"]*Z\" fill=\"#dc2626\"" on)))
-      (is (not (str/includes? off "#16a34a")))
-      (is (not (str/includes? off "#dc2626"))))))
+(deftest bands-test
+  (testing "stripes the highest and lowest bands green and red, under the other areas, numbered in their colours"
+    (let [band (fn [kind r] {:kind kind :cells (vec (for [j (range 48)] [j r])) :ids #{"a"} :levels {"a" 0.9}
+                             :pins {"a" "s1"} :u0 0 :u1 1 :v-lo 0.8 :v-hi 0.95})
+          svg (build-export-svg (overlay-input :regions [{:cells [[1 2]] :ids #{"a"} :band 1 :u0 0 :u1 0.1 :v-lo 0.5 :v-hi 0.7}
+                                                         (band :peaks 1) (band :troughs 22)]
+                                               :highlights [{:n 1 :title "A high point: 1 of 1 people" :detail "x" :people []}
+                                                            {:n 2 :kind :peaks :title "Highest points: 1 of 1 people"
+                                                             :detail "Each person's highest moment, highest first"
+                                                             :people [{:label "Aisha +0.90" :color "#111111" :notes [{:text "Best day"}]}]}
+                                                            {:n 3 :kind :troughs :title "Lowest points: 1 of 1 people" :detail "y" :people []}])
+                                measure)
+          first-band (str/index-of svg "url(#peaks-hatch)\"/>")
+          first-yellow (str/index-of svg "fill-opacity=\"0.38\"")]
+      (is (str/includes? svg "<pattern id=\"peaks-hatch\""))
+      (is (str/includes? svg "<pattern id=\"troughs-hatch\""))
+      (is (= 48 (count-of #"fill=\"url\(#peaks-hatch\)\"" svg)))
+      (is (= 48 (count-of #"fill=\"url\(#troughs-hatch\)\"" svg)))
+      (is (< first-band first-yellow) "drawn under the yellow area")
+      (is (= 2 (count-of #"r=\"13\" fill=\"#16a34a\"" svg)) "green number on the chart and in the list")
+      (is (= 2 (count-of #"r=\"13\" fill=\"#dc2626\"" svg)))
+      (doseq [text ["Highest points: 1 of 1 people" "Aisha +0.90" "Best day"]]
+        (is (str/includes? svg text)))))
+  (testing "no band patterns without bands"
+    (is (not (str/includes? (build-export-svg (overlay-input :with-notes false) measure) "peaks-hatch")))))

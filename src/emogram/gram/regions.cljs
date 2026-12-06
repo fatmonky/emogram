@@ -1,6 +1,6 @@
 (ns emogram.gram.regions
   "Highlighted areas in the Overlay: where many curves pass close together, the few places
-  where people's feelings are furthest apart, and shades over everyone's peaks and troughs.")
+  where people's feelings are furthest apart, and bands over everyone's highest and lowest moments.")
 
 (defn band
   "High (above +0.25) 1, neutral 0, or low (below -0.25) -1. A highlighted area never crosses bands."
@@ -132,52 +132,36 @@
                   :v-hi (apply max (map :hi run))}))]
     (->> runs (map area) (sort-by :u0) vec)))
 
-(def shade-level
-  "How far from neutral a curve must go for a peak or trough: the edge of the high and low bands."
-  0.25)
+(def ranked-kinds
+  "Areas whose people are listed by how they felt there, each with their level."
+  #{:apart :peaks :troughs})
 
-(defn- hills
-  "Index runs [a b] on the grid of `samples` steps where `g` (one curve, already flipped for
-  troughs) stays above `shade-level` and turns back down inside the curve: a curve still
-  climbing at its first or last moment has no peak there."
-  [{:keys [u0 u1 f]} flip samples]
-  (let [k0 (js/Math.ceil (* u0 samples))
-        k1 (js/Math.floor (* u1 samples))
-        g (fn [k] (* flip (f (/ k samples))))
-        turns? (fn [k] (and (< k0 k k1) (< (g (dec k)) (g k)) (>= (g k) (g (inc k)))))]
-    (->> (range k0 (inc k1))
-         (partition-by #(> (g %) shade-level))
-         (filter #(> (g (first %)) shade-level))
-         (filter #(some turns? %))
-         (map (juxt first last)))))
-
-(defn compute-shades
-  "Where any curve peaks or dips. A peak is a stretch of one curve above +`shade-level` that
-  turns back down; a trough, one below -`shade-level` that turns back up. At each moment the
-  peak shade runs from +`shade-level` up to the highest curve that is peaking there, and the
-  trough shade from -`shade-level` down to the lowest dipping curve. `curves` is a seq of
-  {:id :curve}. Returns {:peaks [span ...] :troughs [span ...]}, each span the shade's outer
-  edge as [[u v] ...] from left to right."
-  ([curves] (compute-shades curves {}))
-  ([curves {:keys [samples] :or {samples 400}}]
-   (letfn [(side [flip]
-             (let [edge (reduce
-                         (fn [edge {:keys [curve]}]
-                           (reduce (fn [edge [a b]]
-                                     (reduce (fn [edge k]
-                                               (update edge k (fnil max shade-level) (* flip ((:f curve) (/ k samples)))))
-                                             edge (range a (inc b))))
-                                   edge (hills curve flip samples)))
-                         {} (filter :curve curves))
-                   ks (sort (keys edge))]
-               (->> ks
-                    (reduce (fn [runs k]
-                              (if (= (dec k) (peek (peek runs)))
-                                (conj (pop runs) (conj (peek runs) k))
-                                (conj runs [k])))
-                            [])
-                    (mapv (fn [run] (mapv (fn [k] [(/ k samples) (* flip (edge k))]) run))))))]
-     {:peaks (side 1) :troughs (side -1)})))
+(defn compute-extremes
+  "A band across the whole chart over everyone's highest moment, and one over everyone's
+  lowest. Each person's highest moment is their highest pin (the curve never overshoots a
+  pin), and lowest their lowest. A band runs from the lowest of those highs to the highest
+  (troughs: the other way), a row wider each side. `people` is a seq of {:id :pins}; people
+  without pins are left out. Returns [peaks troughs], each
+  {:kind :cells :ids :levels :pins :u0 :u1 :v-lo :v-hi}, where :levels is each person's
+  level there and :pins the id of the pin at it; or [] with nobody to show."
+  [people {:keys [cols rows] :or {cols (:cols grid) rows (:rows grid)}}]
+  (let [people (filter (comp seq :pins) people)
+        vc (partial row-centre rows)
+        pad (/ 1 rows)
+        band (fn [kind pick]
+               (let [at (into {} (for [{:keys [id pins]} people] [id (apply pick :v pins)]))
+                     vs (map :v (vals at))
+                     v-lo (max -1 (- (apply min vs) pad))
+                     v-hi (min 1 (+ (apply max vs) pad))]
+                 {:kind kind
+                  :cells (vec (for [r (range rows) :when (<= v-lo (vc r) v-hi) j (range cols)] [j r]))
+                  :ids (set (keys at))
+                  :levels (update-vals at :v)
+                  :pins (update-vals at :id)
+                  :u0 0 :u1 1 :v-lo v-lo :v-hi v-hi}))]
+    (if (seq people)
+      [(band :peaks max-key) (band :troughs min-key)]
+      [])))
 
 (defn gap-text
   "How far apart a striped place's highest and lowest feelings get, like \"1.55 apart, out of 2\"."
@@ -187,13 +171,16 @@
 (defn area-title
   "A highlighted area's heading, like \"A low point: 3 of 4 people\" or \"Furthest apart: 2 of 4 people\"."
   [{:keys [kind band]} n total]
-  (str (if (= kind :apart) "Furthest apart" (band-name band))
+  (str (case kind :apart "Furthest apart" :peaks "Highest points" :troughs "Lowest points" (band-name band))
        ": " n " of " total " people"))
 
 (defn pins-near
-  "The notes worth showing for an area: near it in time and, for a close-together area, in height."
-  [{:keys [kind u0 u1 v-lo v-hi]} pins]
-  (filterv (fn [{:keys [u v]}]
-             (and (>= u (- u0 0.05)) (<= u (+ u1 0.05))
-                  (or (= kind :apart) (and (>= v (- v-lo 0.2)) (<= v (+ v-hi 0.2))))))
-           pins))
+  "The notes worth showing for an area, from the person `id`'s `pins`: the pin at their high or
+  low for a band; otherwise those near it in time and, for a close-together area, in height."
+  [{:keys [kind u0 u1 v-lo v-hi pins] :as _area} id person-pins]
+  (if (#{:peaks :troughs} kind)
+    (filterv #(= (:id %) (get pins id)) person-pins)
+    (filterv (fn [{:keys [u v]}]
+               (and (>= u (- u0 0.05)) (<= u (+ u1 0.05))
+                    (or (= kind :apart) (and (>= v (- v-lo 0.2)) (<= v (+ v-hi 0.2))))))
+             person-pins)))
