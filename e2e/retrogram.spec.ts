@@ -36,6 +36,9 @@ async function signUp(browser: Browser, username: string, name: string) {
 }
 
 async function startRetrogram(page: Page, y: number) {
+  // After the first, starting another waits behind a link
+  const another = page.getByText("Start a Retrogram for another year");
+  if ((await another.isVisible()) && !(await page.getByLabel("Year").isVisible())) await another.click();
   await page.getByLabel("Year").selectOption(String(y));
   await page.getByRole("button", { name: `Start my ${y} Retrogram` }).click();
   await expect(page.getByRole("heading", { name: `Your ${y} Retrogram` })).toBeVisible();
@@ -84,7 +87,24 @@ test("An Individual charts their year in a Retrogram, then starts a Project", as
   // Home lists it, and offers only the other years
   await p.getByRole("banner").getByRole("link", { name: "Home" }).click();
   await expect(p.getByRole("listitem").filter({ hasText: `${year} Retrogram` })).toContainText("2 Stickies");
+  await expect(p.getByRole("button", { name: /^Start my/ })).toBeHidden();
+  await p.getByText("Start a Retrogram for another year").click();
   await expect(p.getByLabel("Year").locator("option")).toHaveCount(4);
+
+  // Start last year's too, then delete it from the list, after a second thought
+  await startRetrogram(p, year - 1);
+  await p.getByRole("banner").getByRole("link", { name: "Home" }).click();
+  const lastYear = p.getByRole("listitem").filter({ hasText: `${year - 1} Retrogram` });
+  await lastYear.getByRole("button", { name: `Delete my ${year - 1} Retrogram` }).click();
+  await lastYear.getByRole("button", { name: "Cancel" }).click();
+  await expect(p.getByRole("link", { name: `${year - 1} Retrogram` })).toBeVisible();
+  await lastYear.getByRole("button", { name: `Delete my ${year - 1} Retrogram` }).click();
+  await expect(lastYear).toContainText("This can't be undone.");
+  await p.screenshot({ path: `${shots}/11b-retrogram-delete-from-list.png`, fullPage: true });
+  await lastYear.getByRole("button", { name: `Delete my ${year - 1} Retrogram` }).click();
+  await expect(p.getByRole("status").filter({ hasText: `Your ${year - 1} Retrogram was deleted.` })).toBeVisible();
+  await expect(p.getByRole("link", { name: `${year - 1} Retrogram` })).toHaveCount(0);
+  await expect(p.getByRole("link", { name: `${year} Retrogram` })).toBeVisible();
 
   // Nobody else can open it
   const other = await signUp(browser, "retro-2", "Other Person");

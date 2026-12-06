@@ -9,30 +9,68 @@
             [promesa.core :as p]))
 
 (defn- start-form
-  "Starts a Retrogram for a year the person hasn't done yet."
+  "Starts a Retrogram for a year the person hasn't done yet. With none yet, it's the card's
+  main button; after that it waits behind a link, so it can't be mistaken for opening one."
   [{:keys [done-years]}]
   (let [now (js/Date.)
         this-year (.getFullYear now)
         free (remove (set done-years) (retrogram/years this-year))
         suggested (retrogram/default-year this-year (inc (.getMonth now)))
-        [year set-year] (react/useState (if (some #{suggested} free) suggested (first free)))
-        [{:keys [pending error]} set-state] (react/useState {})]
+        [year set-year] (react/useState nil)
+        year (if (some #{year} free) year (if (some #{suggested} free) suggested (first free)))
+        [{:keys [pending error]} set-state] (react/useState {})
+        form [:form.row {:on-submit (fn [^js e]
+                                      (.preventDefault e)
+                                      (set-state {:pending true})
+                                      (p/let [{:keys [ok body]} (api/send! :post "/api/retrograms" {:year year})]
+                                        (if ok (api/follow! body) (set-state {:error (:error body)}))))}
+              [:label.row.small "Year"
+               (into [:select.input {:value year :on-change #(set-year (js/parseInt (.. % -target -value) 10))}]
+                     (for [y free] ^{:key y} [:option {:value y} y]))]
+              [:button.btn {:class (when (empty? done-years) "primary") :disabled pending} (str "Start my " year " Retrogram")]
+              [ui/error-text error]]]
     (when (seq free)
-      [:form.row {:on-submit (fn [^js e]
-                               (.preventDefault e)
-                               (set-state {:pending true})
-                               (p/let [{:keys [ok body]} (api/send! :post "/api/retrograms" {:year year})]
-                                 (if ok (api/follow! body) (set-state {:error (:error body)}))))}
-       [:label.row.small "Year"
-        (into [:select.input {:value year :on-change #(set-year (js/parseInt (.. % -target -value) 10))}]
-              (for [y free] ^{:key y} [:option {:value y} y]))]
-       [:button.btn.primary {:disabled pending} (str "Start my " year " Retrogram")]
-       [ui/error-text error]])))
+      (if (empty? done-years)
+        form
+        [:details.start-another
+         [:summary.small "Start a Retrogram for another year"]
+         [:div {:style {:margin-top 10}} form]]))))
+
+(defn- retro-row
+  "One Retrogram in the list: a link to it, how full it is, when it's deleted, and a way to
+  delete it now, which asks first."
+  [{:keys [retro on-deleted]}]
+  (let [{:keys [year sticky-count expires-at]} retro
+        [{:keys [confirming pending error]} set-state] (react/useState {})]
+    [:li.stack {:style {:gap 6}}
+     [:div.row
+      [link {:href (str "/y/" year)} (str year " Retrogram")]
+      [:span.small.muted (case sticky-count 0 "No Stickies yet" 1 "1 Sticky" (str sticky-count " Stickies"))]
+      [ui/expiry-badge {:expires-at expires-at}]
+      (when-not confirming
+        [:button.btn.quiet.small {:type "button" :on-click #(set-state {:confirming true})
+                                  :aria-label (str "Delete my " year " Retrogram")}
+         "Delete"])]
+     (when confirming
+       [:div.row.small.confirm {:role "group" :aria-label (str "Delete my " year " Retrogram?")}
+        [:span (str "Delete your " year " Retrogram? This can't be undone.")]
+        [:button.btn.danger.small
+         {:type "button" :disabled pending
+          :on-click (fn []
+                      (set-state {:confirming true :pending true})
+                      (p/let [{:keys [ok body]} (api/send! :delete (str "/api/retrograms/" year))]
+                        (if ok
+                          (on-deleted year)
+                          (set-state {:confirming true :error (or (:error body) "Couldn't delete it.")}))))}
+         (str "Delete my " year " Retrogram")]
+        [:button.btn.quiet.small {:type "button" :on-click #(set-state {})} "Cancel"]
+        [ui/error-text error]])]))
 
 (defn retrograms-card
-  "The person's Retrograms, with a way to start one. `level` is the heading's tag."
+  "The person's Retrograms, with a way to start one and to delete each. `level` is the heading's tag."
   [{:keys [level] :or {level :h2}}]
-  (let [{:keys [data loading] :as load} (api/use-load "/api/retrograms")
+  (let [{:keys [data loading set-data] :as load} (api/use-load "/api/retrograms")
+        [deleted set-deleted] (react/useState nil)
         retros (:retrograms data)]
     [:section.card.stack
      [level "Your Retrograms"]
@@ -42,13 +80,15 @@
        (:error load) [ui/load-error load]
        :else
        [:<>
+        (when deleted [:p.notice {:role "status"} (str "Your " deleted " Retrogram was deleted.")])
         (when (seq retros)
-          (into [:ul.plain]
-                (for [{:keys [year sticky-count expires-at]} retros]
-                  ^{:key year}
-                  [:li.row [link {:href (str "/y/" year)} (str year " Retrogram")]
-                   [:span.small.muted (case sticky-count 0 "No Stickies yet" 1 "1 Sticky" (str sticky-count " Stickies"))]
-                   [ui/expiry-badge {:expires-at expires-at}]])))
+          (into [:ul.plain.stack]
+                (for [r retros]
+                  ^{:key (:year r)}
+                  [retro-row {:retro r
+                              :on-deleted (fn [year]
+                                            (set-deleted year)
+                                            (set-data (fn [d] (update d :retrograms (fn [rs] (vec (remove #(= year (:year %)) rs)))))))}])))
         [start-form {:done-years (map :year retros)}]])]))
 
 (defn deleted-note

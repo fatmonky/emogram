@@ -230,6 +230,8 @@ fieldset.fmt legend { font-size: 14px; font-weight: 600; padding: 0; margin-bott
 .start-field { max-width: 460px; }
 details.leave { margin-top: 12px; }
 details.leave summary { cursor: pointer; }
+details.start-another summary { cursor: pointer; color: var(--ink); }
+.confirm { padding: 8px 10px; border-radius: 8px; background: var(--danger-soft); }
 
 dialog.walkthrough { width: min(980px, calc(100% - 24px)); border: 1px solid var(--line); border-radius: 12px; padding: 22px;
   background: var(--surface); color: var(--fg); }
