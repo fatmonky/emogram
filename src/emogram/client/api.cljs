@@ -32,7 +32,10 @@
     (reset! session {:loaded true :user (:user body) :researcher-signup (true? (:researcher-signup body))})
     (:user body)))
 
-(defn home-for [{:keys [role]}] (if (= role "researcher") "/r" "/g"))
+(defn home-for
+  "Where an account's home page is. An Interviewee's lists every Gram, never jumping to one."
+  [{:keys [role]}]
+  (if (= role "researcher") "/r" "/g?list=1"))
 
 (defn follow!
   "After a call that answered with somewhere to go: refresh who is signed in, then go there."

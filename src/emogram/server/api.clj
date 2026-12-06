@@ -1,11 +1,13 @@
 (ns emogram.server.api
   "The JSON API the browser app talks to. Every handler checks who is signed in before it
   reads or changes anything: Researchers see only their own Projects and only completed
-  Grams; Interviewees see only their own Gram. A Project past its expires_at is treated as
-  gone everywhere, before emogram.server.retention deletes it."
+  Grams; Interviewees see only their own Gram; a Retrogram is seen only by its owner. A
+  Project or Retrogram past its expires_at is treated as gone everywhere, before
+  emogram.server.retention deletes it."
   (:require [clojure.string :as str]
             [emogram.gram.doc :as doc]
             [emogram.gram.palette :as palette]
+            [emogram.gram.retrogram :as retrogram]
             [emogram.gram.sticky-colors :as colors]
             [emogram.server.auth :as auth]
             [emogram.server.db :as db]
@@ -43,8 +45,14 @@
 
 ;; ---------- Account ----------
 
-(defn me [req]
-  (ok {:user (user-json (auth/current-user req))
+(defn me
+  "Who is signed in. A Researcher account with no Projects is shown as an Individual's."
+  [req]
+  (ok {:user (when-let [u (auth/current-user req)]
+               (cond-> (user-json u)
+                 (= "researcher" (:role u))
+                 (assoc :has-projects (some? (db/query-one "select 1 as one from projects where researcher_id = ? and expires_at > now() limit 1"
+                                                           [(:id u)])))))
        :researcher-signup (env/researcher-signup?)}))
 
 (defn- new-account
@@ -422,6 +430,75 @@
     (delete-gram-and-leave! (:id m) (:id user))
     (ok {:redirect "/g?left=1"})))
 
+;; ---------- Retrogram ----------
+;; Any account's own Gram for a year. Only its owner ever sees it.
+
+(defn- this-year [] (.getValue (java.time.Year/now)))
+
+(defn- retro-year
+  "The year in the address, if a Retrogram can be made for it; otherwise a 404."
+  [{:keys [params]}]
+  (let [year (parse-long (s (:year params)))]
+    (if (retrogram/year-ok? year (this-year)) year (not-found!))))
+
+(defn my-retrograms [req]
+  (let [user (auth/require-user req)]
+    (ok {:retrograms (db/query "select year, updated_at, expires_at, jsonb_array_length(stickies) as sticky_count
+                                from retrograms where user_id = ? and expires_at > now() order by year desc" [(:id user)])})))
+
+(defn start-retrogram
+  "Makes the signed-in person's Retrogram for a year, unless they have one already."
+  [{:keys [body] :as req}]
+  (let [user (auth/require-user req)
+        year (:year body)]
+    (if-not (retrogram/year-ok? year (this-year))
+      (http/json 400 {:error "Choose a year from the list."})
+      (do
+        ;; An expired one that hasn't been swept yet makes way for the new one.
+        (db/query "delete from retrograms where user_id = ? and year = ? and expires_at <= now()" [(:id user) year])
+        (db/query (str "insert into retrograms (user_id, year, expires_at) values (?, ?, " retention/expiry-sql ")
+                        on conflict do nothing") [(:id user) year])
+        (ok {:redirect (str "/y/" year)})))))
+
+(defn get-retrogram [req]
+  (let [user (auth/require-user req)
+        year (retro-year req)]
+    (ok {:retrogram (or (some-> (db/query-one "select year, stickies, curve_on, pins_only, expires_at from retrograms
+                                                where user_id = ? and year = ? and expires_at > now()" [(:id user) year])
+                                (update :stickies db/stickies))
+                        (not-found!))})))
+
+(defn save-retrogram
+  "Replaces the signed-in person's Retrogram for the year, as their editor autosaves it."
+  [{:keys [body] :as req}]
+  (let [u (auth/current-user req)
+        year (retro-year req)]
+    (if (or (not u) (:must-change-password u))
+      (http/json 401 {:error "Sign in again to keep saving."})
+      (if-let [d (doc/parse-doc body)]
+        (if (db/query-one "update retrograms set stickies = ?::jsonb, curve_on = ?, pins_only = ?, updated_at = now()
+                           where user_id = ? and year = ? and expires_at > now() returning id"
+                          [(json/write (:stickies d)) (:curve-on d) (:pins-only d) (:id u) year])
+          (ok {:ok true})
+          (http/json 409 {:error "This Retrogram has been deleted."}))
+        (http/json 400 {:error "That save had something unexpected in it."})))))
+
+(defn renew-retrogram
+  "Restarts the Retrogram's countdown: it's now deleted 30 days from now."
+  [req]
+  (let [user (auth/require-user req)
+        year (retro-year req)]
+    (ok (or (db/query-one (str "update retrograms set expires_at = " retention/expiry-sql "
+                                where user_id = ? and year = ? and expires_at > now() returning expires_at")
+                          [(:id user) year])
+            (not-found!)))))
+
+(defn delete-retrogram [req]
+  (let [user (auth/require-user req)
+        year (retro-year req)]
+    (db/query "delete from retrograms where user_id = ? and year = ?" [(:id user) year])
+    (ok {:redirect (str (auth/home-for user) "?retro-deleted=" year)})))
+
 ;; Handlers are named by var (#'), so re-evaluating one at the REPL changes the running server.
 (def routes
   [[:get "/api/me" #'me]
@@ -454,4 +531,11 @@
    [:post "/api/my/projects/:id/reopen" #'reopen]
    [:post "/api/my/projects/:id/walkthrough-seen" #'walkthrough-seen]
    [:delete "/api/my/projects/:id" #'leave-project]
-   [:put "/api/grams/:project-id" #'autosave]])
+   [:put "/api/grams/:project-id" #'autosave]
+
+   [:get "/api/retrograms" #'my-retrograms]
+   [:post "/api/retrograms" #'start-retrogram]
+   [:get "/api/retrograms/:year" #'get-retrogram]
+   [:put "/api/retrograms/:year" #'save-retrogram]
+   [:post "/api/retrograms/:year/renew" #'renew-retrogram]
+   [:delete "/api/retrograms/:year" #'delete-retrogram]])

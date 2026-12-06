@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // The front page, and anyone creating their own Researcher account from it.
-test("A visitor reads the front page and creates a Researcher account", async ({ page }) => {
+test("A visitor reads the front page and creates an account", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "How a Project runs" })).toBeVisible();
   await expect(page.getByRole("link", { name: /fatmonky\/emogram on GitHub/ })).toHaveAttribute(
@@ -14,7 +14,7 @@ test("A visitor reads the front page and creates a Researcher account", async ({
     await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   }
 
-  await page.getByRole("link", { name: "Create a Researcher account" }).first().click();
+  await page.getByRole("link", { name: "Create an account" }).first().click();
   await expect(page).toHaveURL(/\/sign-up$/);
   const fill = async (username: string, password: string, confirm = password) => {
     await page.getByLabel("Your name").fill("Front Page Researcher");
@@ -28,17 +28,20 @@ test("A visitor reads the front page and creates a Researcher account", async ({
   await expect(page.getByRole("alert")).toHaveText("The two passwords don't match.");
 
   await fill("front-page-r", "front-page-pass-1");
+  // With no Project yet, it's an Individual's account: Retrograms first, Projects below
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your Retrograms");
   await expect(page.getByRole("heading", { name: "Your Projects" })).toBeVisible();
+  await expect(page.getByRole("banner")).toContainText("(Individual)");
   await expect(page).toHaveURL(/\/r$/);
-  // The top bar leads back to the Projects from anywhere
+  // The top bar leads back home from anywhere
   await page.goto("/account/password");
-  await page.getByRole("banner").getByRole("link", { name: "Your Projects" }).click();
-  await expect(page.getByRole("heading", { name: "Your Projects" })).toBeVisible();
+  await page.getByRole("banner").getByRole("link", { name: "Home" }).click();
+  await expect(page.getByRole("heading", { name: "Your Retrograms" })).toBeVisible();
 
   // Signed in, the front page offers the way back instead of sign-up
   await page.goto("/");
-  await expect(page.getByRole("link", { name: "Go to your Projects" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Create a Researcher account" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Go to your Retrograms" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Create an account" })).toHaveCount(0);
 
   // The username is now taken
   await page.getByRole("button", { name: "Sign out" }).click();

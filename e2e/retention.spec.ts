@@ -47,7 +47,7 @@ test("A Project counts down to its deletion, can be reset, and is deleted when i
   await r.reload();
   await expect(card.locator(".days")).toHaveText("2");
   await expect(card.locator(".countdown")).toHaveClass(/soon/);
-  await r.getByRole("link", { name: "Your Projects" }).click();
+  await r.getByRole("banner").getByRole("link", { name: "Home" }).click();
   await expect(r.getByRole("row", { name: new RegExp(project) })).toContainText("Deleted in 2 days");
 
   // Reset: back to 30 days from now
@@ -83,7 +83,7 @@ test("A Project counts down to its deletion, can be reset, and is deleted when i
   const out = execFileSync("java", ["-jar", "target/emogram.jar", "delete-expired"], {
     env: { ...process.env, DATABASE_URL: process.env.TEST_DATABASE_URL },
   }).toString();
-  expect(out).toContain("Deleted 1 expired Project(s) and 1 Interviewee account(s).");
+  expect(out).toContain("Deleted 1 expired Project(s), 0 Retrogram(s) and 1 Interviewee account(s).");
   expect(await sql("select 1 from projects where name = $1", [project])).toHaveLength(0);
   expect(await sql("select username from users where username in ('retention-i', 'retention-r')")).toEqual([{ username: "retention-r" }]);
 });

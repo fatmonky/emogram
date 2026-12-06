@@ -5,6 +5,7 @@
             [emogram.client.pages.grams :as grams]
             [emogram.client.pages.home :as home]
             [emogram.client.pages.researcher :as researcher]
+            [emogram.client.pages.retrogram :as retrogram]
             [emogram.client.router :as router]
             [emogram.client.ui :as ui]
             [reagent.core :as r]
@@ -22,6 +23,7 @@
    :invite [account/invite-page nil]
    :g-home [grams/g-home-page "interviewee"]
    :g-gram [grams/g-gram-page "interviewee"]
+   :y-retrogram [retrogram/retro-page :any]
    :r-home [researcher/home-page "researcher"]
    :r-project [researcher/project-page "researcher"]
    :r-overlay [grams/r-overlay-page "researcher"]
@@ -34,7 +36,7 @@
     (cond
       (nil? user) "/sign-in"
       (:must-change-password user) "/account/password"
-      (not= role (:role user)) "/")))
+      (and (not= :any role) (not= role (:role user))) "/")))
 
 (defn- not-found-page []
   (ui/use-title "Not found")

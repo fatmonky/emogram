@@ -15,21 +15,34 @@
 
 (defn- blank? [s] (str/blank? s))
 
-(defn- axes [{:keys [start-label]}]
+(defn- axes
+  "The chart's lines and labels. With `months` ({:label :u0 :u1} each, for a Retrogram), a
+  line where each month starts and its name along the bottom, in place of the tenths."
+  [{:keys [start-label end-label months today-u]}]
   (let [y0 (geo/y g 0)
         label (if (blank? start-label) "Your start" (str/trim start-label))]
     [:g
-     (for [i (range 9)]
-       ^{:key i} [:line.grid {:x1 (geo/x g (/ (inc i) 10)) :y1 (:t g) :x2 (geo/x g (/ (inc i) 10)) :y2 (:b g)}])
+     (if months
+       (for [{:keys [u0]} (rest months)]
+         ^{:key u0} [:line.grid {:x1 (geo/x g u0) :y1 (:t g) :x2 (geo/x g u0) :y2 (:b g)}])
+       (for [i (range 9)]
+         ^{:key i} [:line.grid {:x1 (geo/x g (/ (inc i) 10)) :y1 (:t g) :x2 (geo/x g (/ (inc i) 10)) :y2 (:b g)}]))
      (for [v [1 0.5 -0.5 -1]]
        ^{:key v} [:line.grid {:x1 (:l g) :y1 (geo/y g v) :x2 (:r g) :y2 (geo/y g v)}])
+     (for [{:keys [label u0 u1]} months]
+       ^{:key label} [:text.lab.month {:x (geo/x g (/ (+ u0 u1) 2)) :y (- (:b g) 10) :text-anchor "middle"} label])
+     (when today-u
+       [:g.today
+        [:line {:x1 (geo/x g today-u) :y1 (:t g) :x2 (geo/x g today-u) :y2 (:b g)}]
+        [:text.lab {:x (geo/x g today-u) :y (+ (:t g) 14) :text-anchor (if (> today-u 0.9) "end" "middle")
+                    :dx (if (> today-u 0.9) -6 0)} "Today"]])
      [:line.axis {:x1 (:l g) :y1 (:t g) :x2 (:l g) :y2 (:b g)}]
      [:line.axis {:x1 (:l g) :y1 y0 :x2 (- (:r g) 8) :y2 y0}]
      [:path.axis-fill {:d (str "M" (:r g) " " y0 " l-11 -6 v12 z")}]
      (for [[v e n] [[1 "🙂" "Happy"] [0 "😐" "Neutral"] [-1 "🙁" "Unhappy"]]]
        ^{:key v} [:text.face {:x (- (:l g) 30) :y (geo/y g v) :text-anchor "middle" :dominant-baseline "central" :role "img" :aria-label n} e])
      [:text.lab {:x (+ (:l g) 8) :y (+ y0 20)} (if (> (count label) 60) (str (subs label 0 59) "…") label)]
-     [:text.lab {:x (- (:r g) 12) :y (+ y0 20) :text-anchor "end"} "Now"]]))
+     [:text.lab {:x (- (:r g) 12) :y (+ y0 20) :text-anchor "end"} (or end-label "Now")]]))
 
 (defn- curve-line
   "The curve. Draws itself in when `draw-key` changes, or after `intro-delay` ms."
@@ -102,6 +115,8 @@
 (defn board
   "Props:
     :stickies :curve-on :pins-only :start-label  the Gram
+    :end-label    the right edge's label (\"Now\" unless given)
+    :months :today-u  a Retrogram's months, and where today is if it's this year
     :color        the curve and pin colour
     :edit         editing functions (Interviewee only), see emogram.client.gram.editor
     :draw-key     change to replay the curve-drawing animation
@@ -110,7 +125,7 @@
     :to-chart-ref a React ref that gets (fn [client-x client-y]) -> {:u :v} or nil
     :note-colors  the Researcher's colour per Sticky
     :picked :on-pick  read-only picking (Researcher)"
-  [{:keys [stickies curve-on pins-only start-label color edit draw-key intro label to-chart-ref note-colors picked on-pick]
+  [{:keys [stickies curve-on pins-only start-label end-label months today-u color edit draw-key intro label to-chart-ref note-colors picked on-pick]
     :or {color "var(--ink)"}}]
   (let [wrap (react/useRef nil)
         drag (react/useRef nil)
@@ -224,7 +239,7 @@
              :aria-label (or label "Gram")
              :role "group"}
        [:svg.board-svg {:view-box (str "0 0 " W " " H) :aria-hidden "true"}
-        [axes {:start-label start-label}]
+        [axes {:start-label start-label :end-label end-label :months months :today-u today-u}]
         (when curve
           [curve-line {:d (curve-path curve g) :color color :draw-key draw-key
                        :intro-delay (when intro (+ (* (count stickies) intro-step) 200))}])

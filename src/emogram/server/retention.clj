@@ -1,6 +1,7 @@
 (ns emogram.server.retention
   "Deletes expired Projects: the Project, its invite link, every Gram and membership in it,
-  and the accounts of Interviewees who were in no other Project. Runs every few minutes while
+  and the accounts of Interviewees who were in no other Project and have no Retrogram.
+  Deletes expired Retrograms the same way. Runs every few minutes while
   the server is up, and as `java -jar emogram.jar delete-expired`. Expired Projects are
   already hidden from every page before this runs (see emogram.server.api).
 
@@ -17,32 +18,48 @@
 (defn- placeholders [xs] (str "(" (apply str (interpose "," (repeat (count xs) "?"))) ")"))
 
 (defn- delete-lone-interviewees!
-  "Deletes the accounts of these Interviewees who are no longer in any Project. Returns how many."
+  "Deletes the accounts of these Interviewees who are no longer in any Project and have no
+  Retrogram. Returns how many."
   [tx user-ids]
   (if (empty? user-ids)
     0
     (count (db/query tx (str "delete from users u where u.role = 'interviewee' and u.id in " (placeholders user-ids)
-                             " and not exists (select 1 from participants p where p.user_id = u.id) returning u.id")
+                             " and not exists (select 1 from participants p where p.user_id = u.id)"
+                             " and not exists (select 1 from retrograms r where r.user_id = u.id) returning u.id")
                      user-ids))))
 
+(defn- delete-expired-projects!
+  "Deletes expired Projects. Returns [how many, the Interviewees who were in them]."
+  [tx]
+  (let [expired (mapv :id (db/query tx "select id from projects where expires_at <= now() for update" []))]
+    (if (empty? expired)
+      [0 []]
+      (let [in (placeholders expired)
+            people (mapv :user-id (db/query tx (str "select distinct user_id from participants where project_id in " in) expired))]
+        ;; Grams and memberships go with the Project (on delete cascade).
+        (db/query tx (str "delete from projects where id in " in) expired)
+        [(count expired) people]))))
+
+(defn- delete-expired-retrograms!
+  "Deletes expired Retrograms. Returns [how many, their owners]."
+  [tx]
+  (let [rows (db/query tx "delete from retrograms where expires_at <= now() returning user_id" [])]
+    [(count rows) (distinct (map :user-id rows))]))
+
 (defn delete-expired!
-  "Deletes every expired Project and what belongs only to it. Returns {:projects :accounts},
-  the number of each deleted."
+  "Deletes every expired Project and Retrogram, and what belongs only to them. Returns
+  {:projects :retrograms :accounts}, the number of each deleted."
   []
   (db/transaction
    (fn [tx]
-     (let [expired (mapv :id (db/query tx "select id from projects where expires_at <= now() for update" []))]
-       (if (empty? expired)
-         {:projects 0 :accounts 0}
-         (let [in (placeholders expired)
-               people (mapv :user-id (db/query tx (str "select distinct user_id from participants where project_id in " in) expired))]
-           ;; Grams and memberships go with the Project (on delete cascade).
-           (db/query tx (str "delete from projects where id in " in) expired)
-           {:projects (count expired) :accounts (delete-lone-interviewees! tx people)}))))))
+     (let [[projects people] (delete-expired-projects! tx)
+           [retrograms owners] (delete-expired-retrograms! tx)]
+       {:projects projects :retrograms retrograms
+        :accounts (delete-lone-interviewees! tx (vec (distinct (concat people owners))))}))))
 
 (defn delete-account!
-  "Deletes an account. An Interviewee's Grams and memberships go with it. A Researcher's
-  Projects go too, with the accounts of their Interviewees who were in no other Project.
+  "Deletes an account, with its Retrograms. An Interviewee's Grams and memberships go with
+  it. A Researcher's Projects go too, with the accounts of their Interviewees who were in no other Project.
   Returns {:projects :accounts} (the Projects and other accounts deleted), or nil if there's
   no such account."
   [user-id]
@@ -60,9 +77,10 @@
 
 (defn- sweep! []
   (try
-    (let [{:keys [projects accounts]} (delete-expired!)]
-      (when (pos? projects)
+    (let [{:keys [projects retrograms accounts]} (delete-expired!)]
+      (when (pos? (+ projects retrograms))
         (println (str "Deleted " projects " expired Project" (when (not= 1 projects) "s")
+                      ", " retrograms " Retrogram" (when (not= 1 retrograms) "s")
                       " and " accounts " Interviewee account" (when (not= 1 accounts) "s") "."))))
     (catch Exception e
       (binding [*out* *err*] (println "Deleting expired Projects failed:" (ex-message e))))))

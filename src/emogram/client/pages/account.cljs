@@ -1,5 +1,5 @@
 (ns emogram.client.pages.account
-  "Signing in, Researcher sign-up, choosing a password, and joining a Project from an invite link."
+  "Signing in, signing up, choosing a password, and joining a Project from an invite link."
   (:require ["react" :as react]
             [emogram.client.api :as api]
             [emogram.client.router :refer [link]]
@@ -40,10 +40,10 @@
        [:button.btn.primary {:disabled pending} (if pending "Signing in…" "Sign in")]]
       [:p.small.muted "Joining a Project? Use the invite link your Researcher sent you. Forgotten your password? Ask your Researcher to reset it."]
       (when (:researcher-signup @api/session)
-        [:p.small "Running research? " [link {:href "/sign-up"} "Create a Researcher account"]])]]))
+        [:p.small "New here? " [link {:href "/sign-up"} "Create an account"]])]]))
 
 (defn sign-up-page []
-  (ui/use-title "Create a Researcher account")
+  (ui/use-title "Create an account")
   (let [{:keys [user researcher-signup]} @api/session
         {:keys [error pending on-submit]} (use-form :post "/api/sign-up")]
     (ui/use-redirect (when user (api/home-for user)))
@@ -51,14 +51,15 @@
      (if-not researcher-signup
        [:div.card
         [:h1 "Sign-up is closed"]
-        [:p "Researcher accounts on this Emogram are made by whoever runs it. Ask them for one."]
+        [:p "Accounts on this Emogram are made by whoever runs it. Ask them for one."]
         [:p.small.muted "Joining a Project as an Interviewee? Open the invite link your Researcher sent you."]
         [:div.row [link {:href "/sign-in" :class "btn"} "Sign in"]]]
        [:div.card
-        [:h1 "Create a Researcher account"]
-        [:p "Researchers run Projects: write a Primer, invite Interviewees, and compare their Grams in the Overlay. You'll see only your own Projects."]
+        [:h1 "Create an account"]
+        [:p "Look back on your year in a Retrogram: a Sticky for each moment that stood out, from January to December, placed as high or as low as it felt. Only you can see it."]
+        [:p.muted "Running research? The same account can run Projects: write a Primer, invite Interviewees, and compare their Grams in the Overlay."]
         [:form.stack {:on-submit on-submit}
-         [field {:label "Your name" :hint "Interviewees see this on their invite."}
+         [field {:label "Your name" :hint "If you run a Project, Interviewees see this on their invite."}
           [:input {:name "display-name" :auto-complete "name" :required true :max-length 80}]]
          [field {:label "Choose a username" :hint "3 to 32 characters: letters, numbers, dots, dashes or underscores."}
           [:input {:name "username" :auto-complete "username" :required true}]]
@@ -79,8 +80,8 @@
       [:summary.small.muted (if researcher "Delete my account and all my Projects" "Delete my account and my Grams")]
       [:form.stack.small {:on-submit on-submit :style {:margin-top 8}}
        (if researcher
-         [:p "This deletes your account and every Project you run, with all of its Grams. Interviewees who aren't in another Project lose their accounts too. It can't be undone. Exports you've already made aren't affected."]
-         [:p "This deletes your account, and your Gram in every Project you've joined. It can't be undone. Copies your Researchers have already exported aren't affected."])
+         [:p "This deletes your account, your Retrograms, and every Project you run, with all of its Grams. Interviewees who aren't in another Project lose their accounts too. It can't be undone. Exports you've already made aren't affected."]
+         [:p "This deletes your account, your Retrograms, and your Gram in every Project you've joined. It can't be undone. Copies your Researchers have already exported aren't affected."])
        [field {:label "Your password, to confirm"}
         [:input {:name "password" :type "password" :auto-complete "current-password" :required true}]]
        [ui/error-text error]

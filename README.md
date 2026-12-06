@@ -8,6 +8,11 @@ highlights shared highs and lows, and exports any of it as PNG, JPG, SVG or PDF,
 name-free version for clients. Each Project deletes itself 30 days after it was created or
 last reset, and everyone sees the countdown.
 
+Anyone with an account can also make a **Retrogram**: their own Gram for a calendar year, from
+1 January to 31 December with a line for each month, that nobody else sees. An account that
+runs no Project is shown as an **Individual**'s; it becomes a Researcher's once it creates a
+Project. Retrograms are deleted 30 days after they're made or last reset, like Projects.
+
 Decisions behind the design are on the Trello map card "MAP: Emogram". The throwaway
 prototype that settled the interactions lives on the branch `prototype/emogram-sticky-curve-overlay`
 (never merge it).
@@ -65,7 +70,7 @@ npm run db:migrate
 npm start                           # http://localhost:3000
 ```
 
-Open http://localhost:3000 and choose **Create a Researcher account**. Interviewees can only
+Open http://localhost:3000 and choose **Create an account**. Interviewees can only
 join through a Project's invite link.
 
 Anyone who can reach the app can create a Researcher account; each one sees only their own
@@ -132,7 +137,7 @@ The server is Clojure (`deps.edn`); the browser app is ClojureScript, compiled b
 | --- | --- |
 | Researcher | `/r` Projects · `/r/p/:id` invite link, Interviewees, Primer · `/r/p/:id/overlay` · `/r/p/:id/gram/:gramId` |
 | Interviewee | `/invite/:token` join · `/g/:projectId` their Gram (on a phone held upright, the chart scrolls sideways) |
-| Everyone | `/` front page · `/sign-in` · `/sign-up` new Researcher · `/account/password` password, and deleting your account |
+| Everyone | `/` front page · `/sign-in` · `/sign-up` new account · `/y/:year` their Retrogram · `/account/password` password, and deleting your account |
 
 ## Running with Docker
 
@@ -287,7 +292,8 @@ dumps, and up to 4 weeks in Droplet backups.
 
 Each Project is deleted 30 days after it was created or last reset. That covers its invite
 link, every Gram and membership, and the accounts of Interviewees who are in no other
-Project. Researchers see a day-by-day countdown on each Project and can reset it to 30 days
+Project and have no Retrogram. A Retrogram is deleted the same way, 30 days after it was made
+or last reset, and its owner can delete it sooner. Researchers see a day-by-day countdown on each Project and can reset it to 30 days
 at any time. Interviewees see the date before they join, and at the top of their Gram.
 
 An expired Project disappears from every page at once. The server deletes it within 10
