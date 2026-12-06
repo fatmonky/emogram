@@ -139,6 +139,35 @@ The server is Clojure (`deps.edn`); the browser app is ClojureScript, compiled b
 | Interviewee | `/invite/:token` join · `/g/:projectId` their Gram (on a phone held upright, the chart scrolls sideways) |
 | Everyone | `/` front page · `/sign-in` · `/sign-up` new account · `/y/:year` their Retrogram · `/account/password` password, and deleting your account |
 
+### Compared with the first version
+
+The first version was TypeScript on Next.js (`f48d02c`). Measured on 6 December 2026, against
+the remake as first merged (`72dcc3b`) and the current jar.
+
+**Size.** About the same: 3,061 non-blank lines of app code in TypeScript, 3,008 in Clojure and
+ClojureScript (tests not counted). Clojure has the router, handlers and sign-in that Next.js
+gave the first version, and a docstring on every public function.
+
+**Memory and speed.** Both ran on a Mac against one database: a Project with 30 finished Grams
+(450 Stickies). Each got 3,000 requests for the Overlay and 3,000 for the Project list, 20 at a
+time. The JVM ran with the Droplet's settings (`-Xmx320m -XX:MaxMetaspaceSize=128m
+-XX:+UseSerialGC`).
+
+| | TypeScript (Next.js) | Clojure (JVM) |
+| --- | --- | --- |
+| Memory, idle | 119 MB | 252 MB |
+| Memory, peak under load | 570 MB | 319 MB |
+| Memory, 15 s after load | 242 MB | 319 MB |
+| Overlay requests a second | 92 | 1,510 |
+
+The JVM costs more when idle, but its settings cap it at roughly 320–450 MB. Next.js has no cap,
+and its 570 MB peak would push the 1 GB Droplet into swap. On the Droplet the JVM sits at about
+135–145 MB idle (Linux counts memory differently from macOS).
+
+The speed gap is mostly a difference in design. For each Overlay, Next.js builds the whole page
+on the server (406 KB of HTML). The Clojure server sends only the data (52 KB), and the browser
+draws the page.
+
 ## Running with Docker
 
 The `Dockerfile` builds one image that runs anywhere Docker does. On start it brings the
