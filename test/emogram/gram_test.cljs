@@ -2,7 +2,7 @@
   (:require [cljs.test :refer [deftest is testing]]
             [emogram.gram.curve :refer [make-curve]]
             [emogram.gram.doc :as doc]
-            [emogram.gram.regions :refer [area-title band compute-furthest compute-regions gap-text pins-near]]
+            [emogram.gram.regions :refer [area-title band compute-furthest compute-regions compute-shades gap-text pins-near]]
             [emogram.gram.sticky-colors :as colors]))
 
 (defn- close? [a b] (< (js/Math.abs (- a b)) 1e-6))
@@ -111,6 +111,31 @@
       (is (not-any? #(< 0.25 (:u0 %) 0.45) top) "the shallowest dip is left out")
       (doseq [[dip a] (map vector [0.1 0.65 0.9] top)]
         (is (<= (:u0 a) dip (:u1 a)) "each stripe sits on its dip")))))
+
+(deftest compute-shades-test
+  (let [hill {:id "h" :curve (curve [[0 0] [0.3 0.8] [0.6 0]])}
+        small {:id "s" :curve (curve [[0.1 0] [0.25 0.5] [0.5 0]])}
+        dip {:id "d" :curve (curve [[0.4 0] [0.7 -0.9] [1 0]])}
+        climber {:id "c" :curve (curve [[0 0] [1 0.9]])}
+        wobble {:id "w" :curve (curve [[0 0] [0.2 0.2] [0.4 0] [0.6 -0.2] [0.8 0]])}
+        {:keys [peaks troughs]} (compute-shades [hill small dip climber wobble])
+        at (fn [span u] (some (fn [[su v]] (when (close? su u) v)) span))]
+    (testing "one peak shade over the two hills, which overlap in time, and one trough shade"
+      (is (= 1 (count peaks)))
+      (is (= 1 (count troughs))))
+    (testing "the peak shade reaches the higher hill's top and stays above +0.25"
+      (let [[span] peaks]
+        (is (close? 0.8 (at span 0.3)))
+        (is (every? (fn [[_ v]] (> v 0.25)) span))
+        (is (< 0 (ffirst span) 0.25))
+        (is (< 0.3 (first (peek span)) 0.6))))
+    (testing "the trough shade reaches the dip's bottom"
+      (is (close? -0.9 (at (first troughs) 0.7))))
+    (testing "a curve still climbing at its end has no peak, and small wobbles near neutral don't count"
+      (is (every? (fn [[u]] (< u 0.6)) (first peaks)))
+      (is (every? (fn [[u]] (> u 0.4)) (first troughs))))
+    (testing "nothing to shade without curves"
+      (is (= {:peaks [] :troughs []} (compute-shades []))))))
 
 (deftest sticky-colors-test
   (testing "stores yellow as no entry, so the default needs no data"

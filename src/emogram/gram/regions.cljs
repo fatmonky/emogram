@@ -1,6 +1,6 @@
 (ns emogram.gram.regions
-  "Highlighted areas in the Overlay: where many curves pass close together, and the few
-  places where people's feelings are furthest apart.")
+  "Highlighted areas in the Overlay: where many curves pass close together, the few places
+  where people's feelings are furthest apart, and shades over everyone's peaks and troughs.")
 
 (defn band
   "High (above +0.25) 1, neutral 0, or low (below -0.25) -1. A highlighted area never crosses bands."
@@ -131,6 +131,53 @@
                   :v-lo (apply min (map :lo run))
                   :v-hi (apply max (map :hi run))}))]
     (->> runs (map area) (sort-by :u0) vec)))
+
+(def shade-level
+  "How far from neutral a curve must go for a peak or trough: the edge of the high and low bands."
+  0.25)
+
+(defn- hills
+  "Index runs [a b] on the grid of `samples` steps where `g` (one curve, already flipped for
+  troughs) stays above `shade-level` and turns back down inside the curve: a curve still
+  climbing at its first or last moment has no peak there."
+  [{:keys [u0 u1 f]} flip samples]
+  (let [k0 (js/Math.ceil (* u0 samples))
+        k1 (js/Math.floor (* u1 samples))
+        g (fn [k] (* flip (f (/ k samples))))
+        turns? (fn [k] (and (< k0 k k1) (< (g (dec k)) (g k)) (>= (g k) (g (inc k)))))]
+    (->> (range k0 (inc k1))
+         (partition-by #(> (g %) shade-level))
+         (filter #(> (g (first %)) shade-level))
+         (filter #(some turns? %))
+         (map (juxt first last)))))
+
+(defn compute-shades
+  "Where any curve peaks or dips. A peak is a stretch of one curve above +`shade-level` that
+  turns back down; a trough, one below -`shade-level` that turns back up. At each moment the
+  peak shade runs from +`shade-level` up to the highest curve that is peaking there, and the
+  trough shade from -`shade-level` down to the lowest dipping curve. `curves` is a seq of
+  {:id :curve}. Returns {:peaks [span ...] :troughs [span ...]}, each span the shade's outer
+  edge as [[u v] ...] from left to right."
+  ([curves] (compute-shades curves {}))
+  ([curves {:keys [samples] :or {samples 400}}]
+   (letfn [(side [flip]
+             (let [edge (reduce
+                         (fn [edge {:keys [curve]}]
+                           (reduce (fn [edge [a b]]
+                                     (reduce (fn [edge k]
+                                               (update edge k (fnil max shade-level) (* flip ((:f curve) (/ k samples)))))
+                                             edge (range a (inc b))))
+                                   edge (hills curve flip samples)))
+                         {} (filter :curve curves))
+                   ks (sort (keys edge))]
+               (->> ks
+                    (reduce (fn [runs k]
+                              (if (= (dec k) (peek (peek runs)))
+                                (conj (pop runs) (conj (peek runs) k))
+                                (conj runs [k])))
+                            [])
+                    (mapv (fn [run] (mapv (fn [k] [(/ k samples) (* flip (edge k))]) run))))))]
+     {:peaks (side 1) :troughs (side -1)})))
 
 (defn gap-text
   "How far apart a striped place's highest and lowest feelings get, like \"1.55 apart, out of 2\"."
