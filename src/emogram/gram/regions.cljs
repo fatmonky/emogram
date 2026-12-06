@@ -163,6 +163,13 @@
       [(band :peaks max-key) (band :troughs min-key)]
       [])))
 
+(defn report-order
+  "The areas in the order an export numbers and lists them: everyone's highest, then lowest
+  points, then where feelings are furthest apart, then where people feel alike. Keeps each
+  kind's own order."
+  [areas]
+  (vec (sort-by #(case (:kind %) :peaks 0 :troughs 1 :apart 2 3) areas)))
+
 (defn gap-text
   "How far apart a striped place's highest and lowest feelings get, like \"1.55 apart, out of 2\"."
   [{:keys [gap]}]

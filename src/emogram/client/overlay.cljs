@@ -228,8 +228,9 @@
                                       :legend (for [p with-curves] {:label (if a (:anon-name p) (:display-name p)) :color (:color p)
                                                                     :start (if (str/blank? (:start-label p)) "—" (:start-label p))})
                                       :curves (for [p with-curves] {:color (:color p) :pins (:stickies p)})
-                                      :regions shown-regions :grid regions/grid
-                                      :highlights (export-highlights shown-regions with-curves colors a)})}]
+                                      ;; Highs and lows first, then furthest apart, then alike.
+                                      :regions (regions/report-order shown-regions) :grid regions/grid
+                                      :highlights (export-highlights (regions/report-order shown-regions) with-curves colors a)})}]
                           (for [p people]
                             {:key (:user-id p) :label (str (:display-name p) "'s Gram") :anon-allowed true
                              :file-base (fn [a] (str (if a (:anon-name p) (:display-name p)) " gram"))

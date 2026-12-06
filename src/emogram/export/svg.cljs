@@ -206,7 +206,7 @@
                highlights)))
 
 (def ^:private list-intro
-  "Numbers match outlined areas: yellow where people feel alike, purple where feelings are furthest apart, green and red at each person's highest and lowest.")
+  "Numbers match outlined areas: green and red at each person's highest and lowest, purple where feelings are furthest apart, yellow where people feel alike.")
 
 (defn- draw-rows [rows y0]
   (first (reduce (fn [[out y] {:keys [h draw header]}]
