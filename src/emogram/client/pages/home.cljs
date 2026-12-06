@@ -1,9 +1,12 @@
 (ns emogram.client.pages.home
   "The front page: what Emogram is, how a Project runs, and where to start."
-  (:require [emogram.client.api :as api]
+  (:require ["react" :as react]
+            [emogram.client.api :as api]
             [emogram.client.router :refer [link]]
             [emogram.client.ui :as ui]
-            [emogram.gram.retention :as retention]))
+            [emogram.gram.retention :as retention]
+            [emogram.gram.retrogram :as retrogram]
+            [promesa.core :as p]))
 
 (def repo-url "https://github.com/fatmonky/emogram")
 
@@ -11,6 +14,20 @@
   "A screenshot from public/images, sized up front so the page doesn't jump as it loads."
   [{:keys [src alt w h]}]
   [:img.shot {:src (str "/images/" src) :alt alt :width w :height h :loading "lazy"}])
+
+(defn- retrogram-button
+  "Opens the person's Retrogram for the year they most likely mean, starting it if they haven't."
+  []
+  (let [now (js/Date.)
+        year (retrogram/default-year (.getFullYear now) (inc (.getMonth now)))
+        [pending set-pending] (react/useState false)]
+    [:button.btn {:type "button" :disabled pending
+                  :on-click (fn []
+                              (set-pending true)
+                              ;; Starting one that exists already just opens it.
+                              (p/let [{:keys [ok body]} (api/send! :post "/api/retrograms" {:year year})]
+                                (if ok (api/follow! body) (set-pending false))))}
+     (str "Do your Retrogram for " year "!")]))
 
 (defn- start-buttons []
   (let [{:keys [user researcher-signup]} @api/session]
@@ -22,7 +39,8 @@
       [:div.row [link {:href (api/home-for user) :class "btn primary"}
                  (cond (not= "researcher" (:role user)) "Go to your Grams"
                        (:has-projects user) "Go to your Projects"
-                       :else "Go to your Retrograms")]]
+                       :else "Go to your Retrograms")]
+       [retrogram-button]]
 
       :else
       [:div.row

@@ -43,6 +43,17 @@ test("A visitor reads the front page and creates an account", async ({ page }) =
   await expect(page.getByRole("link", { name: "Go to your Retrograms" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Create an account" })).toHaveCount(0);
 
+  // Beside it, a button that starts this year's Retrogram (last year's in Jan and Feb), or opens it once started
+  const now = new Date();
+  const year = now.getMonth() < 2 ? now.getFullYear() - 1 : now.getFullYear();
+  for (let i = 0; i < 2; i++) {
+    await page.goto("/");
+    await page.getByRole("button", { name: `Do your Retrogram for ${year}!` }).click();
+    await expect(page.getByRole("heading", { name: `Your ${year} Retrogram` })).toBeVisible();
+  }
+  await page.goto("/r");
+  await expect(page.getByRole("link", { name: `${year} Retrogram` })).toHaveCount(1);
+
   // The username is now taken
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.waitForURL(/\/sign-in$/);
