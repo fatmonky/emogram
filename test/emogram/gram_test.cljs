@@ -2,7 +2,7 @@
   (:require [cljs.test :refer [deftest is testing]]
             [emogram.gram.curve :refer [make-curve]]
             [emogram.gram.doc :as doc]
-            [emogram.gram.regions :refer [area-title band compute-furthest compute-extremes compute-regions gap-text pins-near]]
+            [emogram.gram.regions :refer [area-title band compute-furthest compute-extremes compute-regions gap-text pins-near report-order]]
             [emogram.gram.sticky-colors :as colors]))
 
 (defn- close? [a b] (< (js/Math.abs (- a b)) 1e-6))
@@ -140,6 +140,13 @@
       (is (= "Lowest points: 2 of 3 people" (area-title troughs 2 3))))
     (testing "nothing without pins"
       (is (= [] (compute-extremes [{:id "none" :pins []}] {}))))))
+
+(deftest report-order-test
+  (testing "an export lists highs, then lows, then furthest apart, then alike, each kind in its own order"
+    (is (= [:peaks :troughs :apart :apart :close :close]
+           (map :kind (report-order [{:kind :close :n 1} {:kind :apart :n 2} {:kind :close :n 3}
+                                     {:kind :apart :n 4} {:kind :troughs} {:kind :peaks}]))))
+    (is (= [2 4 1 3] (keep :n (report-order [{:kind :close :n 1} {:kind :apart :n 2} {:kind :close :n 3} {:kind :apart :n 4}]))))))
 
 (deftest sticky-colors-test
   (testing "stores yellow as no entry, so the default needs no data"

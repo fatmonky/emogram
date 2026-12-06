@@ -93,6 +93,13 @@ test("The Overlay bands everyone's highest and lowest moments, with their Sticki
     "Great first project", "Lost a big client", "Green band: each person"]) {
     expect(svg).toContain(text);
   }
+  // Numbered and listed highs first, then lows, then furthest apart, then where people feel alike
+  const at = (text: string) => svg.indexOf(text);
+  expect(at("Highest points: 2 of 2 people")).toBeLessThan(at("Lowest points: 2 of 2 people"));
+  expect(at("Lowest points: 2 of 2 people")).toBeLessThan(at("Furthest apart: 2 of 2 people"));
+  const alike = Math.min(...["A high point", "Around neutral", "A low point"].map(at).filter((i) => i >= 0));
+  expect(at("Furthest apart: 2 of 2 people")).toBeLessThan(alike);
+  expect(svg).toMatch(/text-anchor="middle">1<\/text><text[^>]*><tspan font-weight="700">Highest points/);
   await r.getByRole("radio", { name: "PNG" }).check();
   await r.screenshot({ path: `${shots}/12c-overlay-bands-export.png` });
 });
