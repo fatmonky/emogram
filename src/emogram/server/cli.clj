@@ -79,8 +79,9 @@
     (try
       (case cmd
         "migrate" (run-migrate)
-        "delete-expired" (let [{:keys [projects accounts]} (retention/delete-expired!)]
-                           (println (str "Deleted " projects " expired Project(s) and " accounts " Interviewee account(s)."))
+        "delete-expired" (let [{:keys [projects retrograms accounts]} (retention/delete-expired!)]
+                           (println (str "Deleted " projects " expired Project(s), " retrograms " Retrogram(s) and "
+                                         accounts " Interviewee account(s)."))
                            0)
         "delete-researcher" (run-delete-researcher (first more))
         "create-researcher" (apply run-create-researcher (take 2 (concat more [nil nil])))

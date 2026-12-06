@@ -35,13 +35,15 @@
   (assoc (geo/make-geom W H {:l (+ M 64) :r (+ M 22) :t 0 :b 0})
          :t (+ top 22) :b (- bottom 22) :top top :bottom bottom))
 
-(defn- axes [g start-label one]
+(defn- axes [g {:keys [start-label end-label months]} one]
   (let [y0 (geo/y g 0)]
     (str
      "<rect x=\"" M "\" y=\"" (:top g) "\" width=\"" (- W (* 2 M)) "\" height=\"" (- (:bottom g) (:top g))
      "\" rx=\"10\" fill=\"" (:chart pal) "\" stroke=\"" (:line pal) "\"/>"
-     (apply str (for [i (range 1 10)]
-                  (str "<line x1=\"" (geo/x g (/ i 10)) "\" y1=\"" (:t g) "\" x2=\"" (geo/x g (/ i 10)) "\" y2=\"" (:b g) "\" stroke=\"" (:grid pal) "\"/>")))
+     (apply str (for [u (if months (map :u0 (rest months)) (map #(/ % 10) (range 1 10)))]
+                  (str "<line x1=\"" (geo/x g u) "\" y1=\"" (:t g) "\" x2=\"" (geo/x g u) "\" y2=\"" (:b g) "\" stroke=\"" (:grid pal) "\"/>")))
+     (apply str (for [{:keys [label u0 u1]} months]
+                  (T (geo/x g (/ (+ u0 u1) 2)) (- (:b g) 8) 13 (:muted pal) label "text-anchor=\"middle\"")))
      (apply str (for [v [1 0.5 -0.5 -1]]
                   (str "<line x1=\"" (:l g) "\" y1=\"" (geo/y g v) "\" x2=\"" (:r g) "\" y2=\"" (geo/y g v) "\" stroke=\"" (:grid pal) "\"/>")))
      "<line x1=\"" (:l g) "\" y1=\"" (:t g) "\" x2=\"" (:l g) "\" y2=\"" (:b g) "\" stroke=\"" (:muted pal) "\" stroke-width=\"1.5\"/>"
@@ -50,7 +52,7 @@
      (apply str (for [[v e] [[1 "🙂"] [0 "😐"] [-1 "🙁"]]]
                   (str "<text x=\"" (+ M 32) "\" y=\"" (+ (geo/y g v) 11) "\" font-size=\"30\" text-anchor=\"middle\" font-family=\"" emoji-font "\">" e "</text>")))
      (T (+ (:l g) 8) (+ y0 21) 14 (:muted pal) (one (if (str/blank? start-label) "Start" start-label) 14 420))
-     (T (- (:r g) 10) (+ y0 21) 14 (:muted pal) "Now" "text-anchor=\"end\""))))
+     (T (- (:r g) 10) (+ y0 21) 14 (:muted pal) (or end-label "Now") "text-anchor=\"end\""))))
 
 (declare region-mark)
 
@@ -195,7 +197,7 @@
 (defn- rows-height [rows]
   (reduce + (map-indexed (fn [i {:keys [h header]}] (+ h (if (and header (pos? i)) 14 0))) rows)))
 
-(defn- gram-body [{:keys [primer start-label stickies curve-on pins-only color sticky-colors]} measure one]
+(defn- gram-body [{:keys [primer stickies curve-on pins-only color sticky-colors] :as gram} measure one]
   (let [pw (- W (* 2 M) 32)
         py (+ M 70)
         pl (clip (wrap primer 16 pw measure) 3 16 pw measure)
@@ -216,7 +218,7 @@
      "<rect x=\"" M "\" y=\"" py "\" width=\"5\" height=\"" ph "\" fill=\"" (:ink pal) "\"/>"
      (T (+ M 18) (+ py 20) 11 (:muted pal) "PRIMER" "letter-spacing=\"1.2\"")
      "<text font-family=\"" export-font "\" font-size=\"16\" fill=\"" (:fg pal) "\">" (tspans pl (+ M 18) (+ py 42) 22) "</text>"
-     (axes g start-label one)
+     (axes g gram one)
      (when curve-on
        (when-let [c (make-curve stickies)]
          (str "<path d=\"" (curve-path c g 220) "\" fill=\"none\" stroke=\"" color "\" stroke-width=\"4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>")))
@@ -261,7 +263,8 @@
 
 (defn build-export-svg
   "input is a Gram {:kind :gram :title :subtitle :anon :exported-on :primer :start-label
-  :stickies :curve-on :pins-only :color :sticky-colors} or the Overlay {:kind :overlay
+  :stickies :curve-on :pins-only :color :sticky-colors}, which for a Retrogram also has
+  :end-label and :months ({:label :u0 :u1} each), or the Overlay {:kind :overlay
   :title :subtitle :anon :exported-on :legend :curves :regions :grid}. An Overlay with
   :with-notes and :highlights [{:n :title :detail :people [{:label :color :notes [{:text :color}]}]}]
   numbers each area and lists its Stickies below the chart, unless :notes-below is false."

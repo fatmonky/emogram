@@ -5,6 +5,7 @@
             [clojure.test :refer [deftest is testing]]
             [emogram.gram.doc :as doc]
             [emogram.gram.palette :as palette]
+            [emogram.gram.retrogram :as retrogram]
             [emogram.server.auth :as auth]
             [emogram.server.db :as db]
             [emogram.server.env :as env]
@@ -86,7 +87,8 @@
 (deftest migrations
   (let [ms (migrate/migrations "drizzle")]
     (testing "every migration in the journal, in order"
-      (is (= ["0000_init" "0001_sticky_colors" "0002_project_expiry" "0003_distinct_colours"] (take 4 (map :tag ms))))
+      (is (= ["0000_init" "0001_sticky_colors" "0002_project_expiry" "0003_distinct_colours" "0004_retrograms"]
+             (take 5 (map :tag ms))))
       (is (apply < (map :when ms))))
     (testing "the recorded hash is the SHA-256 of the file, as Drizzle recorded it"
       (is (every? #(re-matches #"[0-9a-f]{64}" (:hash %)) ms))
@@ -100,3 +102,24 @@
       (is (= 1 (palette/free-index [0 3 3 3])))))
   (testing "once every colour is taken, the least used one"
     (is (= 2 (palette/free-index (concat (range 10) [0 1]))))))
+
+(deftest retrogram-years
+  (testing "the months split the year by their days, from 1 Jan (0) to 31 Dec (1)"
+    (let [ms (retrogram/month-ticks 2026)]
+      (is (= 12 (count ms)))
+      (is (= ["Jan" 0 31/365] ((juxt :label :u0 :u1) (first ms))))
+      (is (= 1 (:u1 (last ms))))
+      (is (= (map :u1 (butlast ms)) (map :u0 (rest ms))))
+      (testing "a leap year has a longer February"
+        (is (= 60/366 (:u1 (second (retrogram/month-ticks 2028))))))))
+  (testing "a Retrogram can be for this year or up to four before it"
+    (is (= [2026 2025 2024 2023 2022] (retrogram/years 2026)))
+    (is (retrogram/year-ok? 2022 2026))
+    (is (not (retrogram/year-ok? 2021 2026)))
+    (is (retrogram/year-ok? 2027 2026) "the person's clock may be in the new year already")
+    (is (not (retrogram/year-ok? 2028 2026)))
+    (is (not (retrogram/year-ok? "2026" 2026))))
+  (testing "early in the year, the year just gone is the one people mean"
+    (is (= 2025 (retrogram/default-year 2026 2)))
+    (is (= 2026 (retrogram/default-year 2026 3)))
+    (is (= 2026 (retrogram/default-year 2026 12)))))

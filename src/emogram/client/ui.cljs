@@ -17,6 +17,12 @@
   [href]
   (react/useEffect (fn [] (when href (router/navigate! href {:replace true})) js/undefined) #js [href]))
 
+(defn account-kind
+  "What the top bar calls the account: a Researcher once they run a Project, an Individual
+  before that (with only Retrograms), or an Interviewee."
+  [{:keys [role has-projects]}]
+  (cond (not= "researcher" role) "Interviewee" has-projects "Researcher" :else "Individual"))
+
 (defn top-bar []
   (let [{:keys [user]} @api/session
         [pending set-pending] (react/useState false)]
@@ -24,10 +30,10 @@
      [link {:href "/" :class "brand"} "Emogram"]
      (when user
        [:div.who
-        [:span (:display-name user) " " [:span.small "(" (if (= "researcher" (:role user)) "Researcher" "Interviewee") ")"]]
-        (when (and (= "researcher" (:role user)) (not (:must-change-password user)))
-          [link {:href "/r" :class "btn quiet small"
-                 :aria-current (when (= :r-home (:page @router/route)) "page")} "Your Projects"])
+        [:span (:display-name user) " " [:span.small "(" (account-kind user) ")"]]
+        (when-not (:must-change-password user)
+          [link {:href (if (= "researcher" (:role user)) "/r" "/g?list=1") :class "btn quiet small"
+                 :aria-current (when (#{:r-home :g-home} (:page @router/route)) "page")} "Home"])
         [link {:href "/account/password" :class "btn quiet small"} "Account"]
         [:button.btn.small {:disabled pending
                             :on-click (fn []

@@ -1,5 +1,6 @@
 (ns emogram.client.gram.editor
-  "The Interviewee's Gram: place Stickies, draw the curve, autosave, and I'm done."
+  "The Interviewee's Gram: place Stickies, draw the curve, autosave, and I'm done. The parts
+  any editable Gram needs are public, for the Retrogram's editor too."
   (:require ["react" :as react]
             [emogram.client.api :as api]
             [emogram.client.export :refer [export-button]]
@@ -14,10 +15,10 @@
 
 (defn- new-id [] (subs (str (random-uuid)) 0 36))
 
-(defn- use-autosave
-  "Saves the doc 700 ms after the last change, retrying every 4 s if it fails. Returns
-  [save-state flush], where (flush) is a promise of true once everything is saved."
-  [project-id doc]
+(defn use-autosave
+  "PUTs the doc to `save-path` 700 ms after the last change, retrying every 4 s if it fails.
+  Returns [save-state flush], where (flush) is a promise of true once everything is saved."
+  [save-path doc]
   (let [[save set-save] (react/useState :saved)
         doc-ref (react/useRef doc)
         version (react/useRef 0)
@@ -32,7 +33,7 @@
               (if (= v (.-current saved))
                 (p/resolved true)
                 (do (set-save :saving)
-                    (p/let [{:keys [ok]} (api/request :put (str "/api/grams/" project-id) (.-current doc-ref))]
+                    (p/let [{:keys [ok]} (api/request :put save-path (.-current doc-ref))]
                       (if ok
                         (do (set! (.-current saved) (max (.-current saved) v))
                             (set-save (if (= (.-current version) (.-current saved)) :saved :pending))
@@ -58,7 +59,11 @@
      #js [])
     [save #((.-current flush-ref))]))
 
-(defn- add-sticky-source
+(defn save-status [save]
+  [:span {:class ["small" (if (= save :error) "error" "muted")] :role "status"}
+   (case save :saved "All changes saved" :error "Couldn't save. Retrying…" "Saving…")])
+
+(defn add-sticky-source
   "＋ Sticky: drag it onto the chart, or press it to add one after the last note."
   [{:keys [to-chart-ref create add-next]}]
   (let [src (react/useRef nil)
@@ -92,6 +97,77 @@
       :on-key-down (fn [^js e] (when (#{"Enter" " "} (.-key e)) (.preventDefault e) (add-next)))}
      "＋ Sticky"]))
 
+(defn use-sticky-edit
+  "Adding, moving, hiding and deleting the doc's Stickies. Returns {:edit (for the board,
+  nil when not `editable`) :create :add-next :hidden-count :show-hidden}."
+  [{:keys [stickies]} set-doc editable selected-id set-selected-id]
+  (let [set-stickies (fn [f] (set-doc #(update % :stickies (comp vec f))))
+        update-one (fn [id f] (set-stickies (fn [all] (map #(if (= id (:id %)) (f %) %) all))))
+        top-z (inc (reduce max 0 (map :z stickies)))
+        create (fn [u v]
+                 (when (< (count stickies) max-stickies)
+                   (let [{:keys [w h]} geo/default-sticky
+                         s (merge {:id (new-id) :u u :v v :text "" :w w :h h :hidden false :z top-z}
+                                  (geo/default-offset u v w h))]
+                     (set-stickies #(conj (vec %) s))
+                     (set-selected-id (:id s)))))]
+    {:create create
+     :add-next #(create (min 1 (+ (reduce max -0.12 (map :u stickies)) 0.12)) 0)
+     :hidden-count (count (filter #(and (:hidden %) (not (str/blank? (:text %)))) stickies))
+     :show-hidden (fn [] (set-stickies (fn [all] (map #(assoc % :hidden false) all))))
+     :edit (when editable
+             {:selected-id selected-id
+              :select (fn [id]
+                        (when id (update-one id #(assoc % :z top-z)))
+                        (set-selected-id id))
+              :update (fn [id patch] (update-one id #(merge % patch)))
+              :create create
+              :remove (fn [id] (set-stickies (fn [all] (remove #(= id (:id %)) all))) (set-selected-id nil))
+              :hide (fn [id] (update-one id #(assoc % :hidden true)) (set-selected-id nil))
+              :fit-to-text (fn [id scale]
+                             (when-let [s (some #(when (= id (:id %)) %) stickies)]
+                               (let [size (size-to-fit (:text s) s {:max-w (min 560 (- (:W geo/chart) 8))
+                                                                    :max-h (min 460 (- (:H geo/chart) 8))} scale)]
+                                 (update-one id #(merge % size)))))})}))
+
+(defn primer-box
+  "The prompt above the chart, which folds away: `eyebrow` names it, `badge` shows when
+  it's deleted."
+  [{:keys [eyebrow badge text]}]
+  (let [[open set-open] (react/useState true)]
+    [:div {:class ["primer" (when-not open "closed")]}
+     [:div.row.primer-head [:span.eyebrow eyebrow] [:span.spacer]
+      [:button.btn.small.primer-toggle {:type "button" :aria-expanded open :on-click #(set-open not)}
+       (if open "Hide Primer" "Show Primer") [:svg.chev {:view-box "0 0 16 16" :width 14 :height 14 :aria-hidden "true"}
+        [:path {:d (if open "M3 10l5-5 5 5" "M3 6l5 5 5-5") :fill "none" :stroke "currentColor" :stroke-width 2
+                :stroke-linecap "round" :stroke-linejoin "round"}]]]]
+     (when open
+       [:<> [:div badge] [:p text]])]))
+
+(defn sticky-tools
+  "The toolbar's Sticky and curve buttons."
+  [{:keys [doc set-doc set-draw-key to-chart-ref create add-next hidden-count show-hidden]}]
+  [:<>
+   [add-sticky-source {:to-chart-ref to-chart-ref :create create :add-next add-next}]
+   (if (:curve-on doc)
+     [:<>
+      [:span.small.muted "The curve updates as you go."]
+      [:button.btn.quiet.small {:on-click #(set-doc (fn [d] (assoc d :curve-on false)))} "Remove curve"]]
+     [:button.btn.primary {:on-click (fn [] (set-doc #(assoc % :curve-on true)) (set-draw-key inc))} "Draw my curve"])
+   (when (pos? hidden-count)
+     [:button.btn {:on-click show-hidden} (str "Show hidden notes (" hidden-count ")")])
+   [:button.btn {:aria-pressed (boolean (:pins-only doc)) :on-click #(set-doc (fn [d] (update d :pins-only not)))} "Pins only"]])
+
+(def edit-hint
+  [:p.hint.small.muted
+   [:strong "Click or tap"] " an empty spot to add a Sticky. " [:strong "Drag the pin"] " to change when and how you felt. "
+   [:strong "Drag the note"] " to move it out of the way. Drag its corner to resize. Higher means happier."])
+
+(defn export-doc
+  "The doc as an export shows it: hiding only tidies the screen, so every note is shown."
+  [doc]
+  (update doc :stickies (fn [all] (mapv #(assoc % :hidden false) all))))
+
 (defn- leave-project [{:keys [project-id project-name]}]
   (let [[pending set-pending] (react/useState false)]
     [:details.leave
@@ -114,38 +190,10 @@
         [draw-key set-draw-key] (react/useState 0)
         [showing-walkthrough set-walkthrough] (react/useState show-walkthrough)
         [pending set-pending] (react/useState false)
-        [primer-open set-primer-open] (react/useState true)
         to-chart-ref (react/useRef nil)
-        [save flush] (use-autosave project-id doc)
+        [save flush] (use-autosave (str "/api/grams/" project-id) doc)
         editable (= "draft" status)
-        {:keys [stickies]} doc
-        set-stickies (fn [f] (set-doc #(update % :stickies (comp vec f))))
-        update-one (fn [id f] (set-stickies (fn [all] (map #(if (= id (:id %)) (f %) %) all))))
-        top-z (inc (reduce max 0 (map :z stickies)))
-        create (fn [u v]
-                 (when (< (count stickies) max-stickies)
-                   (let [{:keys [w h]} geo/default-sticky
-                         s (merge {:id (new-id) :u u :v v :text "" :w w :h h :hidden false :z top-z}
-                                  (geo/default-offset u v w h))]
-                     (set-stickies #(conj (vec %) s))
-                     (set-selected-id (:id s)))))
-        edit (when editable
-               {:selected-id selected-id
-                :select (fn [id]
-                          (when id (update-one id #(assoc % :z top-z)))
-                          (set-selected-id id))
-                :update (fn [id patch] (update-one id #(merge % patch)))
-                :create create
-                :remove (fn [id] (set-stickies (fn [all] (remove #(= id (:id %)) all))) (set-selected-id nil))
-                :hide (fn [id] (update-one id #(assoc % :hidden true)) (set-selected-id nil))
-                :fit-to-text (fn [id scale]
-                               (when-let [s (some #(when (= id (:id %)) %) stickies)]
-                                 (let [size (size-to-fit (:text s) s {:max-w (min 560 (- (:W geo/chart) 8))
-                                                                      :max-h (min 460 (- (:H geo/chart) 8))} scale)]
-                                   (update-one id #(merge % size)))))})
-        hidden-count (count (filter #(and (:hidden %) (not (str/blank? (:text %)))) stickies))
-        show-hidden (fn [] (set-stickies (fn [all] (map #(assoc % :hidden false) all))))
-        add-next #(create (min 1 (+ (reduce max -0.12 (map :u stickies)) 0.12)) 0)
+        {:keys [edit create add-next hidden-count show-hidden]} (use-sticky-edit doc set-doc editable selected-id set-selected-id)
         finish (fn []
                  (set-selected-id nil)
                  (p/let [all-saved (flush)]
@@ -166,19 +214,12 @@
                                    (merge {:kind :gram :title "My Gram"
                                            :subtitle (str project-name " · Starts: \"" (if (seq (:start-label doc)) (:start-label doc) "—") "\"")
                                            :anon false :exported-on (ui/today) :primer primer :color "#2346a8"}
-                                          ;; Hiding only tidies the screen; an export shows every note.
-                                          (update doc :stickies (fn [all] (mapv #(assoc % :hidden false) all)))))}]}]]
+                                          (export-doc doc)))}]}]
+        tools {:doc doc :set-doc set-doc :set-draw-key set-draw-key :to-chart-ref to-chart-ref :create create
+               :add-next add-next :hidden-count hidden-count :show-hidden show-hidden}]
     [:div.stack.editor
-     [:div {:class ["primer" (when-not primer-open "closed")]}
-      [:div.row.primer-head [:span.eyebrow (str "Primer · " project-name)] [:span.spacer]
-       [:button.btn.small.primer-toggle {:type "button" :aria-expanded primer-open :on-click #(set-primer-open not)}
-        (if primer-open "Hide Primer" "Show Primer") [:svg.chev {:view-box "0 0 16 16" :width 14 :height 14 :aria-hidden "true"}
-         [:path {:d (if primer-open "M3 10l5-5 5 5" "M3 6l5 5 5-5") :fill "none" :stroke "currentColor" :stroke-width 2
-                 :stroke-linecap "round" :stroke-linejoin "round"}]]]]
-      (when primer-open
-        [:<>
-         [:div [ui/expiry-badge {:expires-at (:expires-at project) :subject "This Project and your Gram are deleted"}]]
-         [:p primer]])]
+     [primer-box {:eyebrow (str "Primer · " project-name) :text primer
+                  :badge [ui/expiry-badge {:expires-at (:expires-at project) :subject "This Project and your Gram are deleted"}]}]
 
      (if (= "done" status)
        [:div.notice.row
@@ -187,26 +228,14 @@
         export
         [:button.btn.small {:disabled pending :on-click reopen} "Edit again"]]
        [:div.toolbar.row
-        [add-sticky-source {:to-chart-ref to-chart-ref :create create :add-next add-next}]
-        (if (:curve-on doc)
-          [:<>
-           [:span.small.muted "The curve updates as you go."]
-           [:button.btn.quiet.small {:on-click #(set-doc (fn [d] (assoc d :curve-on false)))} "Remove curve"]]
-          [:button.btn.primary {:on-click (fn [] (set-doc #(assoc % :curve-on true)) (set-draw-key inc))} "Draw my curve"])
-        (when (pos? hidden-count)
-          [:button.btn {:on-click show-hidden} (str "Show hidden notes (" hidden-count ")")])
-        [:button.btn {:aria-pressed (boolean (:pins-only doc)) :on-click #(set-doc (fn [d] (update d :pins-only not)))} "Pins only"]
+        [sticky-tools tools]
         [:span.spacer]
-        [:span {:class ["small" (if (= save :error) "error" "muted")] :role "status"}
-         (case save :saved "All changes saved" :error "Couldn't save. Retrying…" "Saving…")]
+        [save-status save]
         [:button.btn.quiet {:on-click #(set-walkthrough true)} "How it works"]
         export
         [:button.btn.primary {:disabled pending :on-click finish} (if pending "Finishing…" "I'm done")]])
 
-     (when editable
-       [:p.hint.small.muted
-        [:strong "Click or tap"] " an empty spot to add a Sticky. " [:strong "Drag the pin"] " to change when and how you felt. "
-        [:strong "Drag the note"] " to move it out of the way. Drag its corner to resize. Higher means happier."])
+     (when editable edit-hint)
 
      [:p.rotate-hint.notice.small "On a phone, turn it sideways to see your whole Gram."]
      [:div.board-scroll

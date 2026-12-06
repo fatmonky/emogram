@@ -5,19 +5,25 @@
             [emogram.client.gram.editor :refer [editor]]
             [emogram.client.gram.view :refer [gram-view]]
             [emogram.client.overlay :refer [overlay]]
+            [emogram.client.pages.retrogram :refer [deleted-note retrograms-card]]
             [emogram.client.router :refer [link]]
             [emogram.client.ui :as ui]
             [emogram.gram.palette :refer [color-for]]))
 
-(defn g-home-page [{:keys [query]}]
+(defn g-home-page
+  "The Interviewee's Projects and Retrograms. Signing in with just one Project, and no
+  Retrogram, goes straight to its Gram unless `list` is asked for."
+  [{:keys [query] :as props}]
   (ui/use-title "Your Grams")
   (let [left (= "1" (:left query))
         {:keys [data loading] :as load} (api/use-load "/api/my/projects")
         projects (:projects data)
-        only (when (and (= 1 (count projects)) (not left)) (first projects))]
+        only (when (and (= 1 (count projects)) (not left) (not (:list query)) (not (:retro-deleted query)))
+               (first projects))]
     (ui/use-redirect (when only (str "/g/" (:project-id only))))
     [ui/page {:narrow true}
      (when left [:p.notice {:role "status"} "Your Gram was deleted and you've left the Project."])
+     [deleted-note props]
      [:h1 "Your Grams"]
      (cond
        (or loading only) [ui/loading]
@@ -29,7 +35,8 @@
                       ^{:key project-id}
                       [:li.row [link {:href (str "/g/" project-id)} name]
                        [:span {:class ["pill" (when (= "done" status) "done")]} (if (= "done" status) "Done" "In progress")]
-                       [ui/expiry-badge {:expires-at expires-at}]]))])]))
+                       [ui/expiry-badge {:expires-at expires-at}]]))])
+     (when-not (or loading only) [retrograms-card {}])]))
 
 (defn g-gram-page [{:keys [project-id]}]
   (ui/use-title "Your Gram")

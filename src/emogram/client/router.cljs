@@ -12,6 +12,7 @@
    ["/invite/:token" :invite]
    ["/g" :g-home]
    ["/g/:project-id" :g-gram]
+   ["/y/:year" :y-retrogram]
    ["/r" :r-home]
    ["/r/p/:project-id" :r-project]
    ["/r/p/:project-id/overlay" :r-overlay]

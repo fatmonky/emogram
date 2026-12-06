@@ -20,11 +20,13 @@
 
       user
       [:div.row [link {:href (api/home-for user) :class "btn primary"}
-                 (if (= "researcher" (:role user)) "Go to your Projects" "Go to your Grams")]]
+                 (cond (not= "researcher" (:role user)) "Go to your Grams"
+                       (:has-projects user) "Go to your Projects"
+                       :else "Go to your Retrograms")]]
 
       :else
       [:div.row
-       (when researcher-signup [link {:href "/sign-up" :class "btn primary"} "Create a Researcher account"])
+       (when researcher-signup [link {:href "/sign-up" :class "btn primary"} "Create an account"])
        [link {:href "/sign-in" :class (if researcher-signup "btn" "btn primary")} "Sign in"]
        [:a.btn.quiet {:href repo-url :target "_blank" :rel "noopener noreferrer"} "Source on GitHub ↗"]])))
 
@@ -43,7 +45,8 @@
           :alt "The Overlay with a shared high point selected, listing both Interviewees' Stickies there"}}])
 
 (def ^:private features
-  [["Your own pace" "No live session or interviewer in the room: Interviewees come back to their Gram as often as they like."]
+  [["Your year in a Retrogram" "Anyone with an account can chart their own year, from January to December, with a line for each month. Nobody else sees it."]
+   ["Your own pace" "No live session or interviewer in the room: Interviewees come back to their Gram as often as they like."]
    ["Private by design" "Researchers see a Gram only after its Interviewee presses \"I'm done\", and only in their own Projects. Interviewees see nobody's Gram but their own."]
    [(str "Deleted after " retention/days " days") (str "Each Project, with every Gram in it, deletes itself " retention/days " days after it's created. Everyone sees the countdown; the Researcher can restart it.")]
    ["Export anything" "Any Gram or the Overlay as PNG, JPG, SVG or PDF, with a version that replaces names with \"Interviewee 1, 2…\" for sharing with a client."]
@@ -62,7 +65,8 @@
      [:p.lede "Emogram asks each person to chart how they felt over time: a note for every moment that stood out, placed as high or as low as it felt. Lay everyone's charts together and the shared highs and lows stand out."]
      [:p.muted "Made for researchers studying experiences like starting a new job, a programme or a service journey. Interviewees fill in their Gram at their own pace, on a laptop or a phone."]
      [start-buttons]
-     [:p.small.muted "Joining a Project? Open the invite link your Researcher sent you."]]
+     [:p.small.muted "Joining a Project? Open the invite link your Researcher sent you."]
+     [:p.small.muted "Or look back on your own year: any account can make a Retrogram, from January to December, that only you can see."]]
     [:figure.hero-shot
      [shot {:src "overlay-highlight.png" :w 848 :h 656
             :alt "The Overlay for an example Project: seven Grams, with yellow cells where at least four people were close, and the Stickies behind one highlight listed by person"}]
@@ -98,4 +102,4 @@
     [:div.row
      [:a.btn.primary {:href repo-url :target "_blank" :rel "noopener noreferrer"} "fatmonky/emogram on GitHub ↗"]
      (when (and (not (:user @api/session)) (:researcher-signup @api/session))
-       [link {:href "/sign-up" :class "btn"} "Create a Researcher account"])]]])
+       [link {:href "/sign-up" :class "btn"} "Create an account"])]]])

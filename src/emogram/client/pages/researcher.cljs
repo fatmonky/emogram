@@ -1,8 +1,10 @@
 (ns emogram.client.pages.researcher
-  "The Researcher's Projects, and one Project: when it's deleted, its invite link,
+  "The home page of an account that can run Projects (an Individual until it does): its
+  Retrograms and Projects. And one Project: when it's deleted, its invite link,
   Interviewees, and Primer."
   (:require ["react" :as react]
             [emogram.client.api :as api]
+            [emogram.client.pages.retrogram :refer [deleted-note retrograms-card]]
             [emogram.client.router :refer [link]]
             [emogram.client.ui :as ui :refer [field]]
             [emogram.gram.copy :as copy]
@@ -36,29 +38,46 @@
      [:div.row
       [:button.btn.primary {:disabled pending} (cond pending "Saving…" new? "Create Project" :else "Save changes")]]]))
 
-(defn home-page []
-  (ui/use-title "Projects")
+(defn- projects-table [projects]
+  [:div.card
+   [:div.tablewrap
+    [:table
+     [:thead [:tr [:th "Project"] [:th "Created"] [:th "Automatic deletion"]]]
+     (into [:tbody]
+           (for [{:keys [id name created-at expires-at]} projects]
+             ^{:key id} [:tr [:td [link {:href (str "/r/p/" id)} name]] [:td.small.muted (ui/format-date created-at)]
+                         [:td [ui/expiry-badge {:expires-at expires-at}]]]))]]])
+
+(defn- new-project-card []
+  [:div.card {:style {:max-width 720}}
+   [:h2 "New Project"]
+   [project-form {:method :post :path "/api/projects" :new? true}]])
+
+(defn home-page
+  "Projects first once there are some. Before that the account is an Individual's: its
+  Retrograms come first, with the way to start a Project below."
+  [props]
+  (ui/use-title "Home")
   (let [{:keys [data loading] :as load} (api/use-load "/api/projects")
         projects (:projects data)]
     [ui/page {}
-     [ui/small-screen-note]
-     [:h1 "Your Projects"]
+     [deleted-note props]
      (cond
        loading [ui/loading]
        (:error load) [ui/load-error load]
        (seq projects)
-       [:div.card
-        [:div.tablewrap
-         [:table
-          [:thead [:tr [:th "Project"] [:th "Created"] [:th "Automatic deletion"]]]
-          (into [:tbody]
-                (for [{:keys [id name created-at expires-at]} projects]
-                  ^{:key id} [:tr [:td [link {:href (str "/r/p/" id)} name]] [:td.small.muted (ui/format-date created-at)]
-                              [:td [ui/expiry-badge {:expires-at expires-at}]]]))]]]
-       :else [:p.muted "No Projects yet. Create one below, then send its invite link to your Interviewees."])
-     [:div.card {:style {:max-width 720}}
-      [:h2 "New Project"]
-      [project-form {:method :post :path "/api/projects" :new? true}]]]))
+       [:<>
+        [ui/small-screen-note]
+        [:h1 "Your Projects"]
+        [projects-table projects]
+        [new-project-card]
+        [retrograms-card {}]]
+       :else
+       [:<>
+        [retrograms-card {:level :h1}]
+        [:h2 "Your Projects"]
+        [:p.muted "Running research with a group? Create a Project, then send its invite link to your Interviewees. Each fills in their own Gram, and you compare them in the Overlay."]
+        [new-project-card]])]))
 
 (defn- confirm-button
   "A button that asks before it acts. `confirm` is the question; `run` returns a promise."
