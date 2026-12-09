@@ -62,6 +62,8 @@
         projects (:projects data)]
     [ui/page {}
      [deleted-note props]
+     (when (= "1" (get-in props [:query :project-deleted]))
+       [:p.notice {:role "status"} "The Project was deleted, with everything in it."])
      (cond
        loading [ui/loading]
        (:error load) [ui/load-error load]
@@ -120,7 +122,13 @@
        (if pending "Resetting…" (str "Reset to " retention/days " days"))]
       [:span.small.muted (str "Starts the " retention/days "-day countdown again from today.")]
       (when renewed [:span.small {:role "status"} (str "Done: now deleted on " date ".")])
-      [ui/error-text error]]]))
+      [ui/error-text error]]
+     [:div.row
+      [confirm-button {:label "Delete this Project now…" :danger true :confirm-label "Delete this Project"
+                       :confirm "Delete this Project and everything in it now, as above? This can't be undone."
+                       :run #(p/let [{:keys [ok body]} (api/send! :delete (str "/api/projects/" project-id))]
+                               (if ok (api/follow! body) (set-state {:error (:error body)})))}]
+      [:span.small.muted "Once you've exported what you need, you don't have to wait."]]]))
 
 (defn- reset-password-button [project-id {:keys [user-id display-name]}]
   (let [[result set-result] (react/useState nil)]
@@ -154,9 +162,13 @@
                     [:span.pill (if (pos? sticky-count) (str "In progress · " sticky-count " Stickies") "Not started")])]
              [:td.small.muted (ui/format-when (if (= "done" status) done-at updated-at))]
              [:td [:div.row {:style {:justify-content "flex-end"}}
+                   (when (= "done" status)
+                     [confirm-button {:label "Reopen…" :class "btn small" :primary true :confirm-label "Reopen"
+                                      :confirm (str "Send " display-name "'s Gram back to them to change? You won't see it until they press \"I'm done\" again.")
+                                      :run #(p/do (api/send! :post (str "/api/projects/" project-id "/people/" user-id "/reopen")) (reload))}])
                    [reset-password-button project-id person]
-                   [confirm-button {:label "Delete…" :danger true :confirm-label "Delete"
-                                    :confirm (str "Delete " display-name "'s Gram and remove them from this Project? This can't be undone.")
+                   [confirm-button {:label "Remove…" :danger true :confirm-label "Remove"
+                                    :confirm (str "Remove " display-name " from this Project? Their Gram is deleted, and so is their account if they're in no other Project and have no Retrogram. This can't be undone.")
                                     :run #(p/do (api/send! :delete (str "/api/projects/" project-id "/people/" user-id)) (reload))}]]]]))]])
 
 (defn project-page [{:keys [project-id]}]

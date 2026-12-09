@@ -73,6 +73,29 @@
          (db/query tx "delete from users where id = ?" [user-id])
          {:projects (count projects) :accounts (delete-lone-interviewees! tx people)})))))
 
+(defn delete-project!
+  "Deletes one Project now, as if it had expired: its invite link, every Gram and membership,
+  and the accounts of its Interviewees who are in no other Project and have no Retrogram.
+  Returns {:accounts}, how many accounts went with it."
+  [project-id]
+  (db/transaction
+   (fn [tx]
+     (let [people (mapv :user-id (db/query tx "select user_id from participants where project_id = ?" [project-id]))]
+       ;; Grams and memberships go with the Project (on delete cascade).
+       (db/query tx "delete from projects where id = ?" [project-id])
+       {:accounts (delete-lone-interviewees! tx people)}))))
+
+(defn remove-participant!
+  "Takes an Interviewee out of a Project, for someone who joined in error: deletes their Gram
+  and membership, and their account if they're in no other Project and have no Retrogram.
+  Returns {:accounts}, 1 if their account went too."
+  [project-id user-id]
+  (db/transaction
+   (fn [tx]
+     (db/query tx "delete from grams where project_id = ? and user_id = ?" [project-id user-id])
+     (db/query tx "delete from participants where project_id = ? and user_id = ?" [project-id user-id])
+     {:accounts (delete-lone-interviewees! tx [user-id])})))
+
 (defonce ^:private scheduler (atom nil))
 
 (defn- sweep! []
