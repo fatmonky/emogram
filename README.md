@@ -7,7 +7,7 @@ chart of how they felt over time, with a **Sticky** and **Pin** for each moment)
 highlights shared highs and lows, and exports any of it as PNG, JPG, SVG or PDF, with a
 name-free version for clients. Under the Overlay, **Journeys** groups people whose curves
 rise and fall alike and lists each person's shape (lowest and highest points, how far they
-recovered, how many dips), worked out from the curves alone. The Researcher can send a finished Gram back to be changed,
+recovered, how many dips), worked out from the curves alone, and exports too. The Researcher can send a finished Gram back to be changed,
 and remove someone who joined in error. Each Project deletes itself 30 days after it was
 created or last reset, and everyone sees the countdown; the Researcher can delete it sooner.
 
@@ -45,7 +45,9 @@ Interviewee hid.
 ### Exports
 
 The Export dialog previews the file. "Remove names" swaps each name for "Interviewee 1",
-"Interviewee 2" and so on, for sharing with a client.
+"Interviewee 2" and so on, for sharing with a client. From the Overlay you can also export Journeys:
+the groups as you have them, then each person's shape as a table (in a PDF, the table carries
+onto further pages).
 
 ![The Export dialog with a preview of the Overlay, the format buttons and "Remove names" ticked](public/images/export-dialog.png)
 

@@ -2,8 +2,10 @@
   "Under the Overlay: groups of people whose journeys look alike, and a table of each person's
   shape measures. Both use the people switched on in the Overlay, and its Hide names."
   (:require ["react" :as react]
+            [clojure.string :as str]
             [emogram.gram.curve :refer [curve-path]]
             [emogram.gram.geometry :as geo]
+            [emogram.client.ui :as ui]
             [emogram.gram.journeys :as j]))
 
 (def ^:private mini (geo/make-geom 320 150 {:l 6 :r 6 :t 8 :b 8}))
@@ -15,6 +17,17 @@
   "Like \"-0.70, early (30%)\"."
   [{:keys [u v]}]
   (str (level v) ", " (j/timing u) " (" (pct u) ")"))
+
+(defn- people-count [n] (str n (if (= 1 n) " person" " people")))
+
+(defn- average-text
+  "Like \"On average: lowest -0.70, early (30%); ends +0.40, 1.10 above that lowest point.\""
+  [shape]
+  (str "On average: lowest " (moment (:low shape)) "; ends " (level (:end shape))
+       ", " (.toFixed (:recovery shape) 2) " above that lowest point."))
+
+(def ^:private too-few "Grouping needs at least 3 people with a curve switched on.")
+(def ^:private few "With fewer than about 8 people, groups say little: read them as a starting point.")
 
 (defn- mean-path [mean]
   (apply str (map-indexed (fn [i v] (str (if (zero? i) "M" "L")
@@ -35,10 +48,9 @@
         ^{:key (:user-id p)}
         [:path {:d (curve-path (:curve p) mini 60) :fill "none" :stroke (:color p) :stroke-width 2 :opacity 0.55}])
       [:path.journey-mean {:d (mean-path mean)}]]
-     [:p.small (str (count ids) (if (= 1 (count ids)) " person: " " people: "))
+     [:p.small (str (people-count (count ids)) ": ")
       (interpose ", " (for [p members] ^{:key (:user-id p)} [:strong (name p)]))]
-     [:p.small.muted (str "On average: lowest " (moment (:low shape)) "; ends " (level (:end shape))
-                          ", " (.toFixed (:recovery shape) 2) " above that lowest point.")]]))
+     [:p.small.muted (average-text shape)]]))
 
 (def ^:private columns
   "The shape table's columns: heading, how to sort, and what to show."
@@ -71,14 +83,18 @@
               (into [:tr [:td [:span.swatch {:style {"--c" (:color p)}}] (name p)]]
                     (for [[heading _ show] (rest columns)] ^{:key heading} [:td.small (show s)]))))]]))
 
+(defn- group-people
+  "Groups of the people with a curve, in k groups (nil for best fit); nil with fewer than 3."
+  [with-curves k]
+  (j/group (for [p with-curves] {:id (:user-id p) :curve (:curve p)}) k))
+
 (defn journeys
   "The Journeys section. `people` are those switched on in the Overlay, each with :user-id
-  :color :curve :stickies; `name` gives the name to show."
-  [{:keys [people name]}]
-  (let [[k set-k] (react/useState nil)
-        with-curves (filterv :curve people)
-        groups (react/useMemo #(j/group (for [p with-curves] {:id (:user-id p) :curve (:curve p)}) k)
-                              #js [people k])
+  :color :curve :stickies; `name` gives the name to show. `k` is how many groups (nil for
+  best fit), changed with `set-k`."
+  [{:keys [people name k set-k]}]
+  (let [with-curves (filterv :curve people)
+        groups (react/useMemo #(group-people with-curves k) #js [people k])
         by-id (into {} (map (juxt :user-id identity)) with-curves)]
     [:section.stack {:aria-labelledby "journeys-title"}
      [:div.row
@@ -95,9 +111,41 @@
        [:div.journey-groups
         (for [[i gr] (map-indexed vector groups)]
           ^{:key (first (:ids gr))} [group-card {:n (inc i) :group gr :by-id by-id :name name}])]
-       [:p.muted "Grouping needs at least 3 people with a curve switched on."])
+       [:p.muted too-few])
      (when (and groups (< (count with-curves) 8))
-       [:p.small.muted "With fewer than about 8 people, groups say little: read them as a starting point."])
+       [:p.small.muted few])
      [:h3 "Each person's shape"]
      [:p.small.muted "Click a heading to sort. A dip is a fall of at least 0.25 followed by a rise of at least 0.25. Recovered is how far their feeling at the end is above their lowest point."]
      [shape-table {:people people :name name}]]))
+
+(defn export-item
+  "The Export dialog's Journeys item: the groups as cards and each person's shape as a table,
+  for the people switched on, in `k` groups (nil for best fit)."
+  [{:keys [people k project-name]}]
+  {:key "journeys" :label "Journeys" :anon-allowed true :file-base (constantly "journeys")
+   :build (fn [anon]
+            (let [label #(if anon (:anon-name %) (:display-name %))
+                  with-curves (filterv :curve people)
+                  by-id (into {} (map (juxt :user-id identity)) with-curves)
+                  groups (group-people with-curves k)
+                  shapes (for [p people :let [s (j/shape (:stickies p))] :when s] [p s])]
+              {:kind :journeys
+               :title (str "Journeys: " (people-count (count shapes)))
+               :subtitle (str project-name " · "
+                              (cond (nil? groups) "Not grouped"
+                                    k (str (count groups) " groups, as chosen")
+                                    :else (str "Best fit: " (count groups) (if (= 1 (count groups)) " group" " groups")))
+                              " · From the shape of each curve, not what the Stickies say · Each runs from that person's own start to now")
+               :anon anon :exported-on (ui/today)
+               :groups (for [[i {:keys [ids mean shape]}] (map-indexed vector groups)
+                             :let [members (map by-id ids)]]
+                         {:title (str "Group " (inc i) ": " (j/label shape))
+                          :curves (for [p members] {:color (:color p) :pins (:stickies p)})
+                          :mean mean
+                          :members (str (people-count (count ids)) ": " (str/join ", " (map label members)))
+                          :average (average-text shape)})
+               :note (cond (nil? groups) too-few (< (count with-curves) 8) few)
+               :headings (mapv first columns)
+               :rows (for [[p s] shapes]
+                       {:label (label p) :color (:color p)
+                        :cells (vec (for [[_ _ show] (rest columns)] (str (show s))))})}))})

@@ -8,7 +8,7 @@
             [emogram.client.api :as api]
             [emogram.client.export :refer [export-button]]
             [emogram.client.gram.view :refer [color-picker use-sticky-colors]]
-            [emogram.client.journeys :refer [journeys]]
+            [emogram.client.journeys :as journeys]
             [emogram.client.router :refer [link]]
             [emogram.client.ui :as ui]
             [emogram.gram.curve :refer [curve-path make-curve]]
@@ -169,6 +169,7 @@
         [peaks-on set-peaks-on] (react/useState false)
         [troughs-on set-troughs-on] (react/useState false)
         [anon set-anon] (react/useState false)
+        [groups-k set-groups-k] (react/useState nil)
         ;; While an area is open its highlights are frozen, so switching people off only changes the list.
         [open set-open] (react/useState nil)
         ;; Or a single Sticky, picked by clicking its pin. Works anywhere, highlighted or not.
@@ -231,7 +232,8 @@
                                       :curves (for [p with-curves] {:color (:color p) :pins (:stickies p)})
                                       ;; Highs and lows first, then furthest apart, then alike.
                                       :regions (regions/report-order shown-regions) :grid regions/grid
-                                      :highlights (export-highlights (regions/report-order shown-regions) with-curves colors a)})}]
+                                      :highlights (export-highlights (regions/report-order shown-regions) with-curves colors a)})}
+                           (journeys/export-item {:people visible :k groups-k :project-name project-name})]
                           (for [p people]
                             {:key (:user-id p) :label (str (:display-name p) "'s Gram") :anon-allowed true
                              :file-base (fn [a] (str (if a (:anon-name p) (:display-name p)) " gram"))
@@ -364,4 +366,4 @@
 
            :else
            [region-detail {:reg sel :people people :colors colors :on on :name name :project-id project-id :on-close #(set-open nil)}])]]
-       [journeys {:people visible :name name}]])))
+       [journeys/journeys {:people visible :name name :k groups-k :set-k set-groups-k}]])))

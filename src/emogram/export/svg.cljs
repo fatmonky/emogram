@@ -278,6 +278,103 @@
        (when anon (T (- W M) (- h 20) 13 (:muted pal) "Names removed" "text-anchor=\"end\""))
        "</svg>"))
 
+;; ---------- Journeys ----------
+
+(def ^:private jg-gap 16)
+(def ^:private jg-pad 16)
+(def ^:private jg-chart-h 130)
+(def ^:private jt-row 30)
+(def ^:private jt-x
+  "Where each column of the shape table starts, from the left margin."
+  [0 230 470 710 900 1010 1080])
+
+(defn- mean-path-d [g mean]
+  (let [n (count mean)]
+    (apply str (map-indexed (fn [i v] (str (if (zero? i) "M" "L") (fx (geo/x g (/ (+ i 0.5) n))) " " (fx (geo/y g v))))
+                            mean))))
+
+(defn- journey-card
+  "One group: its label, everyone's curve thin with the average thick, who is in it, and the
+  average's lowest point. Returns {:h :draw (fn [h])}, h being the height it needs."
+  [{:keys [title curves mean members average]} x top w measure]
+  (let [inner (- w (* 2 jg-pad))
+        lines (fn [text size n weight] (clip (wrap text size inner measure weight) n size inner measure weight))
+        title-lines (lines title 17 2 700)
+        member-lines (lines members 14 3 400)
+        average-lines (lines average 13 3 400)
+        cx (+ x jg-pad)
+        ct (+ top jg-pad (* 22 (count title-lines)) 8)
+        g {:l cx :r (+ cx inner) :t ct :b (+ ct jg-chart-h)}
+        my (+ (:b g) 14 15)
+        ay (+ my (* (count member-lines) 19) 6)]
+    {:h (- (+ ay (* (count average-lines) 18) jg-pad) top 4)
+     :draw
+     (fn [h]
+       (str "<rect x=\"" (fx x) "\" y=\"" top "\" width=\"" (fx w) "\" height=\"" (fx h) "\" rx=\"10\" fill=\"" (:chart pal) "\" stroke=\"" (:line pal) "\"/>"
+            "<text font-family=\"" export-font "\" font-size=\"17\" font-weight=\"700\" fill=\"" (:fg pal) "\">"
+            (tspans title-lines cx (+ top jg-pad 16) 22) "</text>"
+            "<rect x=\"" cx "\" y=\"" ct "\" width=\"" (fx inner) "\" height=\"" jg-chart-h "\" fill=\"" (:bg pal) "\"/>"
+            "<line x1=\"" cx "\" y1=\"" (fx (geo/y g 0)) "\" x2=\"" (fx (:r g)) "\" y2=\"" (fx (geo/y g 0)) "\" stroke=\"" (:line pal) "\" stroke-dasharray=\"4 4\"/>"
+            (apply str (for [{:keys [color pins]} curves
+                             :let [c (make-curve pins)] :when c]
+                         (str "<path d=\"" (curve-path c g 80) "\" fill=\"none\" stroke=\"" color "\" stroke-width=\"2\" stroke-opacity=\"0.6\"/>")))
+            "<path d=\"" (mean-path-d g mean) "\" fill=\"none\" stroke=\"" (:fg pal) "\" stroke-width=\"3.5\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>"
+            "<text font-family=\"" export-font "\" font-size=\"14\" fill=\"" (:fg pal) "\">"
+            (tspans member-lines cx my 19) "</text>"
+            "<text font-family=\"" export-font "\" font-size=\"13\" fill=\"" (:muted pal) "\">"
+            (tspans average-lines cx ay 18) "</text>"))}))
+
+(defn- journey-groups
+  "The group cards side by side from `top`, all as tall as the tallest, then the caution or
+  note. Returns [svg height]."
+  [{:keys [groups note]} top measure one]
+  (let [n (count groups)
+        w (when (pos? n) (min 420 (/ (- W (* 2 M) (* jg-gap (dec n))) n)))
+        cards (map-indexed (fn [i gr] (journey-card gr (+ M (* i (+ w jg-gap))) top w measure)) groups)
+        h (reduce max 0 (map :h cards))]
+    [(str (apply str (map #((:draw %) h) cards))
+          (when note (T M (+ top h (if (pos? n) 26 18)) 14 (:muted pal) (one note 14 (- W (* 2 M))))))
+     (+ h (if note 34 0))]))
+
+(defn- journey-table
+  "The shape table's header row at `top`, then `rows` below it."
+  [headings rows top one]
+  (let [col-w (fn [i] (- (get jt-x (inc i) (- W M M)) (get jt-x i) 16))
+        cell (fn [i y text color weight]
+               (let [x (+ M (get jt-x i) (if (zero? i) 20 0))]
+                 (T x y 14 color (one text 14 (- (col-w i) (if (zero? i) 20 0)) weight) (when (= weight 600) "font-weight=\"600\""))))]
+    (str (apply str (map-indexed (fn [i h] (cell i (+ top 20) h (:muted pal) 600)) headings))
+         "<line x1=\"" M "\" y1=\"" (+ top jt-row) "\" x2=\"" (- W M) "\" y2=\"" (+ top jt-row) "\" stroke=\"" (:line pal) "\"/>"
+         (apply str (map-indexed
+                     (fn [r {:keys [label color cells]}]
+                       (let [y (+ top (* (inc r) jt-row))]
+                         (str (when (pos? r) (str "<line x1=\"" M "\" y1=\"" y "\" x2=\"" (- W M) "\" y2=\"" y "\" stroke=\"" (:grid pal) "\"/>"))
+                              "<circle cx=\"" (+ M 6) "\" cy=\"" (+ y 15) "\" r=\"6\" fill=\"" color "\"/>"
+                              (cell 0 (+ y 20) label (:fg pal) 600)
+                              (apply str (map-indexed (fn [i c] (cell (inc i) (+ y 20) c (:fg pal) 400)) cells)))))
+                     rows)))))
+
+(def ^:private journey-intro
+  "A dip is a fall of at least 0.25 followed by a rise of at least 0.25. Recovered is how far their feeling at the end is above their lowest point.")
+
+(defn- journey-parts
+  "The groups and where the shape table's header row goes: {:svg :table-top}."
+  [input measure one]
+  (let [top (+ M 84)
+        [groups-svg gh] (journey-groups input top measure one)
+        ty (+ top gh (if (pos? gh) 28 0))]
+    {:svg (str groups-svg
+               (T M (+ ty 22) 22 (:fg pal) "Each person's shape" "font-weight=\"700\"")
+               (T M (+ ty 48) 14 (:muted pal) (one journey-intro 14 (- W (* 2 M)))))
+     :table-top (+ ty 66)}))
+
+(defn- journeys-svg
+  "Journeys on one image, as tall as the table needs."
+  [{:keys [headings rows] :as input} measure one]
+  (let [{:keys [svg table-top]} (journey-parts input measure one)
+        h (+ table-top (* (inc (count rows)) jt-row) 56)]
+    (frame input h (str svg (journey-table headings rows table-top one)) one)))
+
 (defn- with-notes? [{:keys [kind with-notes highlights]}]
   (and (= kind :overlay) with-notes (seq highlights)))
 
@@ -292,36 +389,59 @@
   ([{:keys [kind highlights] :as input} measure {:keys [notes-below] :or {notes-below true}}]
    (let [one (one-line-fn measure)
          notes (with-notes? input)
-         chart (if (= kind :overlay)
-                 (overlay-body (assoc input :numbered notes) one)
-                 (gram-body input measure one))]
-     (if (and notes notes-below)
+         chart #(if (= kind :overlay)
+                  (overlay-body (assoc input :numbered notes) one)
+                  (gram-body input measure one))]
+     (cond
+       (= kind :journeys) (journeys-svg input measure one)
+       (and notes notes-below)
        (let [rows (note-rows highlights measure one)
              top (+ H 8)
              h (+ top 76 (rows-height rows) 56)]
          (frame input h
-                (str chart
+                (str (chart)
                      "<line x1=\"" M "\" y1=\"" (- H 30) "\" x2=\"" (- W M) "\" y2=\"" (- H 30) "\" stroke=\"" (:line pal) "\"/>"
                      (T M (+ top 28) 22 (:fg pal) "Stickies in each highlight" "font-weight=\"700\"")
                      (T M (+ top 54) 14 (:muted pal) list-intro)
                      (draw-rows rows (+ top 76)))
                 one))
-       (frame input H chart one)))))
+       :else (frame input H (chart) one)))))
 
 (def page-size
   "Each PDF page after the chart, in the export's units: A4 landscape at the chart's width."
   {:W W :H (js/Math.round (/ W 1.4142))})
+
+(defn- journey-pages
+  "Journeys as PDF pages: the groups and as much of the table as fits the first page, then
+  the rest of the table, its header repeated on each page."
+  [{:keys [headings rows] :as input} measure one]
+  (let [{:keys [svg table-top]} (journey-parts input measure one)
+        first-n (max 0 (dec (js/Math.floor (/ (- H table-top 40) jt-row))))
+        ph (:H page-size)
+        top (+ M 76)
+        per (dec (js/Math.floor (/ (- ph top 50) jt-row)))
+        [head more] (split-at first-n rows)
+        later (partition-all per more)
+        n (inc (count later))
+        footer #(when (> n 1) (str " · page " % " of " n))]
+    (into [(frame input H (str svg (journey-table headings head table-top one)) one (footer 1))]
+          (map-indexed (fn [i rs]
+                         (frame (assoc input :subtitle "Each person's shape (continued)") ph
+                                (journey-table headings rs top one) one (footer (+ i 2))))
+                       later))))
 
 (defn build-export-pages
   "The PDF's pages as SVGs: the chart first, then (for an Overlay with :with-notes) the
   Stickies in each highlight, as many pages as they need. A highlight split across pages
   repeats its header."
   [input measure]
-  (let [one (one-line-fn measure)
-        chart (build-export-svg input measure {:notes-below false})]
-    (if-not (with-notes? input)
-      [chart]
-      (let [ph (:H page-size)
+  (let [one (one-line-fn measure)]
+    (cond
+      (= :journeys (:kind input)) (journey-pages input measure one)
+      (not (with-notes? input)) [(build-export-svg input measure {:notes-below false})]
+      :else
+      (let [chart (build-export-svg input measure {:notes-below false})
+            ph (:H page-size)
             top (+ M 76)
             avail (- ph top 50)
             rows (note-rows (:highlights input) measure one)

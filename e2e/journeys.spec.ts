@@ -70,6 +70,29 @@ test("Journeys groups alike curves and lists each person's shape", async ({ brow
   await section.getByLabel("Groups").selectOption("auto");
   await expect(groups).toHaveCount(3);
 
+  // Journeys can be exported, with the groups on screen and names removed if asked
+  await r.getByRole("button", { name: "Export" }).click();
+  await r.getByLabel("What to export").selectOption("journeys");
+  await r.getByRole("radio", { name: "SVG" }).check();
+  const save = async () => {
+    const dl = r.waitForEvent("download");
+    await r.getByRole("button", { name: "Save file" }).click();
+    const fs = await import("node:fs/promises");
+    return { name: (await dl).suggestedFilename(), svg: await fs.readFile((await (await dl).path())!, "utf8") };
+  };
+  const named = await save();
+  expect(named.name).toMatch(/^emogram-journeys-\d{4}-\d{2}-\d{2}\.svg$/);
+  for (const text of ["Journeys: 8 people", "Best fit: 3 groups", "Group 1: Dipped early, then recovered",
+    "3 people: Aisha, Ben, Chen", "Group 3: Up and down", "-0.80, early (30%)"]) {
+    expect(named.svg).toContain(text);
+  }
+  await r.getByLabel("Remove names, for sharing with a client").check();
+  const anon = await save();
+  expect(anon.name).toContain("names-removed");
+  expect(anon.svg).not.toContain("Aisha");
+  expect(anon.svg).toContain("Names removed");
+  await r.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+
   // Follows the people switches and Hide names
   await r.getByRole("button", { name: "Tom", exact: true }).click();
   await expect(table.locator("tbody tr")).toHaveCount(7);
