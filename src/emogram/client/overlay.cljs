@@ -8,6 +8,7 @@
             [emogram.client.api :as api]
             [emogram.client.export :refer [export-button]]
             [emogram.client.gram.view :refer [color-picker use-sticky-colors]]
+            [emogram.client.journeys :refer [journeys]]
             [emogram.client.router :refer [link]]
             [emogram.client.ui :as ui]
             [emogram.gram.curve :refer [curve-path make-curve]]
@@ -362,4 +363,5 @@
                           ". Lower the number or choose \"roughly together\". Click any dot to read its Sticky."))]]
 
            :else
-           [region-detail {:reg sel :people people :colors colors :on on :name name :project-id project-id :on-close #(set-open nil)}])]]])))
+           [region-detail {:reg sel :people people :colors colors :on on :name name :project-id project-id :on-close #(set-open nil)}])]]
+       [journeys {:people visible :name name}]])))
