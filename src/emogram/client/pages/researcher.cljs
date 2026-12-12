@@ -38,15 +38,42 @@
      [:div.row
       [:button.btn.primary {:disabled pending} (cond pending "Saving…" new? "Create Project" :else "Save changes")]]]))
 
-(defn- projects-table [projects]
-  [:div.card
-   [:div.tablewrap
-    [:table
-     [:thead [:tr [:th "Project"] [:th "Created"] [:th "Automatic deletion"]]]
-     (into [:tbody]
-           (for [{:keys [id name created-at expires-at]} projects]
-             ^{:key id} [:tr [:td [link {:href (str "/r/p/" id)} name]] [:td.small.muted (ui/format-date created-at)]
-                         [:td [ui/expiry-badge {:expires-at expires-at}]]]))]]])
+(defn- confirm-button
+  "A button that asks before it acts. `confirm` is the question; `run` returns a promise."
+  [{:keys [label confirm-label confirm danger primary run class]}]
+  (let [[confirming set-confirming] (react/useState false)
+        [pending set-pending] (react/useState false)]
+    (if-not confirming
+      [:button {:type "button" :class (or class "btn quiet small") :on-click #(set-confirming true)} label]
+      [:span.row.small
+       confirm
+       [:button {:type "button" :class (str "btn small " (cond danger "danger" primary "primary" :else ""))
+                 :disabled pending
+                 :on-click (fn [] (set-pending true) (p/finally (run) (fn [& _] (set-pending false) (set-confirming false))))}
+        confirm-label]
+       [:button.btn.quiet.small {:type "button" :on-click #(set-confirming false)} "Cancel"]])))
+
+(defn- projects-table
+  "Each Project with its countdown, and a way to delete it now."
+  [projects reload]
+  (let [[error set-error] (react/useState nil)]
+    [:div.card
+     [:div.tablewrap
+      [:table
+       [:thead [:tr [:th "Project"] [:th "Created"] [:th "Automatic deletion"] [:th [:span.sr-only "Delete"]]]]
+       (into [:tbody]
+             (for [{:keys [id name created-at expires-at]} projects]
+               ^{:key id}
+               [:tr [:td [link {:href (str "/r/p/" id)} name]] [:td.small.muted (ui/format-date created-at)]
+                [:td [ui/expiry-badge {:expires-at expires-at}]]
+                [:td.right
+                 [confirm-button {:label "Delete…" :class "btn small danger" :danger true :confirm-label "Delete"
+                                  :confirm (str "Delete \"" name "\" and everything in it now? This can't be undone.")
+                                  :run #(p/let [{:keys [ok body]} (api/send! :delete (str "/api/projects/" id))]
+                                          (if ok
+                                            (p/do (reload) (api/follow! body))
+                                            (set-error (:error body))))}]]]))]]
+     [ui/error-text error]]))
 
 (defn- new-project-card []
   [:div.card {:style {:max-width 720}}
@@ -71,7 +98,7 @@
        [:<>
         [ui/small-screen-note]
         [:h1 "Your Projects"]
-        [projects-table projects]
+        [projects-table projects (:reload load)]
         [new-project-card]
         [retrograms-card {}]]
        :else
@@ -80,21 +107,6 @@
         [:h2 "Your Projects"]
         [:p.muted "Running research with a group? Create a Project, then send its invite link to your Interviewees. Each fills in their own Gram, and you compare them in the Overlay."]
         [new-project-card]])]))
-
-(defn- confirm-button
-  "A button that asks before it acts. `confirm` is the question; `run` returns a promise."
-  [{:keys [label confirm-label confirm danger primary run class]}]
-  (let [[confirming set-confirming] (react/useState false)
-        [pending set-pending] (react/useState false)]
-    (if-not confirming
-      [:button {:type "button" :class (or class "btn quiet small") :on-click #(set-confirming true)} label]
-      [:span.row.small
-       confirm
-       [:button {:type "button" :class (str "btn small " (cond danger "danger" primary "primary" :else ""))
-                 :disabled pending
-                 :on-click (fn [] (set-pending true) (p/finally (run) (fn [& _] (set-pending false) (set-confirming false))))}
-        confirm-label]
-       [:button.btn.quiet.small {:type "button" :on-click #(set-confirming false)} "Cancel"]])))
 
 (defn- deletion-card
   "How long until the Project is deleted, counting down by the day, and the way to restart

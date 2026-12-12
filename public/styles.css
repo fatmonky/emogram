@@ -239,9 +239,10 @@ dialog.walkthrough::backdrop { background: rgba(10, 12, 20, 0.55); }
 .wt-example { pointer-events: none; }
 
 /* ---------- Overlay ---------- */
-.ov-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
-@media (max-width: 1023px) { .ov-grid { grid-template-columns: minmax(0, 1fr); } }
-.ov-board { aspect-ratio: 1200 / 680; cursor: pointer; }
+.ov-grid { display: flex; flex-direction: column; gap: 16px; }
+/* The chart takes the page's width, but never more than fits the window's height, so the
+   whole Overlay is in view at once. */
+.ov-board { aspect-ratio: 1200 / 680; cursor: pointer; width: min(100%, calc((100svh - 32px) * 1200 / 680)); margin-inline: auto; }
 .board-svg .hot { fill: var(--hl); }
 .board-svg .apart { fill: url(#apart-hatch); }
 .board-svg .apart-bg { fill: var(--apart); }
@@ -324,3 +325,9 @@ dialog.exp { overflow: auto; }
 .journey-group { cursor: pointer; }
 .journey-group.focused { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
 .group-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border: 1px solid var(--ink); border-radius: 10px; background: var(--surface); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+td.right { text-align: right; }
+td.right > .row { justify-content: flex-end; }
+.journey-group:hover { border-color: var(--muted); }
+.journey-group.focused:hover { border-color: var(--ink); }
+.journey-shown { color: var(--ink); font-weight: 600; margin-top: -6px; }

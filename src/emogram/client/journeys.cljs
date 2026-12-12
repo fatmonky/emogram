@@ -46,21 +46,19 @@
   (str "Group " (inc i) ": " (j/label shape)))
 
 (defn- group-card
-  "A group's card. Double-click it, or press its button, to show only this group in the Overlay."
+  "A group's card. The whole card is a button that shows only this group in the Overlay."
   [{:keys [i group by-id name focused on-show]}]
   (let [{:keys [ids mean shape]} group
         members (map by-id ids)
         title (group-title i group)]
-    [:div.card.journey-group {:role "group" :aria-label title :class (when focused "focused")
-                              :title "Double-click to show only this group in the Overlay"
-                              ;; A double-click would otherwise select the card's words.
-                              :on-mouse-down #(when (> (.-detail %) 1) (.preventDefault %))
-                              :on-double-click #(on-show i)}
-     [:div.row
-      [:h3 title]
-      [:span.spacer]
-      [:button.btn.small {:type "button" :aria-pressed (boolean focused) :on-click #(on-show i)}
-       (if focused "Shown in Overlay" "Show in Overlay")]]
+    [:div.card.journey-group {:role "button" :tab-index 0 :aria-pressed (boolean focused)
+                              :aria-label (str title ", " (people-count (count ids)) ". Show only this group in the Overlay")
+                              :class (when focused "focused")
+                              :title (if focused "Shown in the Overlay" "Show only this group in the Overlay")
+                              :on-click #(on-show i)
+                              :on-key-down #(when (#{"Enter" " "} (.-key %)) (.preventDefault %) (on-show i))}
+     [:h3 title]
+     (when focused [:span.small.journey-shown "Shown in the Overlay above"])
      [:svg.journey-mini {:view-box "0 0 320 150" :role "img"
                          :aria-label (str "The curves of " (count ids) " people, with their average as a thick line")}
       [:line.journey-zero {:x1 (:l mini) :x2 (:r mini) :y1 (geo/y mini 0) :y2 (geo/y mini 0)}]
@@ -121,7 +119,7 @@
                                :on-change #(let [v (.. % -target -value)] (set-k (when (not= v "auto") (js/parseInt v 10))))}
                 [:option {:value "auto"} "Best fit"]]
                (for [n (range 1 (min (inc j/max-groups) (count with-curves)))] ^{:key n} [:option {:value n} n]))])]
-     [:p.small.muted "Worked out from the shape of each curve, not from what the Stickies say. Curves count as alike when they rise and fall the same way, even if a little earlier or later. Each person's curve runs from their own start to now, so shapes compare even when people mean different periods. It uses the people switched on above. Double-click a group to see only its people in the Overlay."]
+     [:p.small.muted "Worked out from the shape of each curve, not from what the Stickies say. Curves count as alike when they rise and fall the same way, even if a little earlier or later. Each person's curve runs from their own start to now, so shapes compare even when people mean different periods. It uses the people switched on above. Click a group to see only its people in the Overlay."]
      (if groups
        [:div.journey-groups
         (for [[i gr] (map-indexed vector groups)]

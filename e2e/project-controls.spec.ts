@@ -82,3 +82,33 @@ test("The Researcher reopens a Gram, removes someone, and deletes the Project ea
   expect((await signIn(browser, "ctl-cal")).ok()).toBe(true);
   expect((await ana.req.get(`/api/my/projects/${ana.projectId}`)).ok()).toBe(false);
 });
+
+test("The Researcher deletes a Project straight from the Projects list", async ({ browser }) => {
+  const r = await (await browser.newContext()).newPage();
+  await r.goto("/sign-up");
+  await r.getByLabel("Your name").fill("List Researcher");
+  await r.getByLabel("Choose a username").fill("ctl-r2");
+  await r.getByLabel("Choose a password").fill("ctl-pass-1");
+  await r.getByLabel("Password again").fill("ctl-pass-1");
+  await r.getByRole("button", { name: "Create account" }).click();
+  await expect(r.getByLabel("Project name")).toBeVisible();
+  for (const name of ["Keep this one", "Delete this one"]) {
+    await r.goto("/r");
+    await r.getByLabel("Project name").fill(name);
+    await r.getByRole("checkbox").check();
+    await r.getByRole("button", { name: "Create Project" }).click();
+    await expect(r.getByLabel("Invite link")).toBeVisible();
+  }
+  await r.goto("/r");
+  const row = (name: string) => r.getByRole("row", { name: new RegExp(`^${name}`) });
+  await row("Delete this one").getByRole("button", { name: "Delete…" }).click();
+  await expect(row("Delete this one")).toContainText("Delete \"Delete this one\" and everything in it now? This can't be undone.");
+  await r.screenshot({ path: `${shots}/13c-projects-list-delete.png`, fullPage: true });
+  // Cancel leaves it be
+  await row("Delete this one").getByRole("button", { name: "Cancel" }).click();
+  await row("Delete this one").getByRole("button", { name: "Delete…" }).click();
+  await row("Delete this one").getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(r.getByRole("status").filter({ hasText: "The Project was deleted" })).toBeVisible();
+  await expect(row("Delete this one")).toHaveCount(0);
+  await expect(row("Keep this one")).toBeVisible();
+});

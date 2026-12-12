@@ -46,5 +46,5 @@
   "What the Retrogram asks, in place of a Project's Primer."
   [year]
   (str "Think back over " year ", from January to December. Add a Sticky for each moment that stood out, "
-       "at work, at home or anywhere else, and place it as high or as low as it felt. "
+       "at work, home or anywhere else; move the Sticky's pin as high or low as it felt for you. "
        "Only you can see your Retrogram."))

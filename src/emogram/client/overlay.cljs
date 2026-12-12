@@ -173,6 +173,7 @@
         ;; A Journeys group shown alone: {:n index :base the people switched on before}.
         [focus set-focus] (react/useState nil)
         top-ref (react/useRef nil)
+        panel-ref (react/useRef nil)
         ;; While an area is open its highlights are frozen, so switching people off only changes the list.
         [open set-open] (react/useState nil)
         ;; Or a single Sticky, picked by clicking its pin. Works anywhere, highlighted or not.
@@ -261,6 +262,12 @@
                                        :anon a :exported-on (ui/today) :primer primer :start-label (:start-label p)
                                        :stickies (:stickies p) :curve-on (:curve-on p) :pins-only (:pins-only p)
                                        :color (:color p) :sticky-colors (get colors (:gram-id p))})}))]
+    ;; The panel sits below the chart: bring an area or Sticky that's just been picked into view.
+    (react/useEffect (fn []
+                       (when (or open pick)
+                         (some-> (.-current panel-ref) (.scrollIntoView #js {:behavior "smooth" :block "nearest"})))
+                       js/undefined)
+                     #js [open pick])
     (if (empty? people)
       [:p.muted "No completed Grams yet. A Gram appears here once its Interviewee presses \"I'm done\"."]
       [:div.stack
@@ -359,7 +366,7 @@
                 (when is-picked [:circle.ov-pin-ring {:cx cx :cy cy :r 10 :stroke (:color p)}])
                 [:circle {:cx cx :cy cy :r (if is-picked 6.5 4.5) :fill (:color p)}]])])]]
 
-        [:aside.card.ov-panel {:aria-live "polite"}
+        [:aside.card.ov-panel {:aria-live "polite" :ref panel-ref}
          (cond
            picked
            (let [{:keys [person sticky]} picked
