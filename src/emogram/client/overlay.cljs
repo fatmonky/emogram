@@ -8,6 +8,7 @@
             [emogram.client.api :as api]
             [emogram.client.export :refer [export-button]]
             [emogram.client.gram.view :refer [color-picker use-sticky-colors]]
+            [emogram.client.journeys :as journeys]
             [emogram.client.router :refer [link]]
             [emogram.client.ui :as ui]
             [emogram.gram.curve :refer [curve-path make-curve]]
@@ -168,6 +169,10 @@
         [peaks-on set-peaks-on] (react/useState false)
         [troughs-on set-troughs-on] (react/useState false)
         [anon set-anon] (react/useState false)
+        [groups-k set-groups-k] (react/useState nil)
+        ;; A Journeys group shown alone: {:n index :base the people switched on before}.
+        [focus set-focus] (react/useState nil)
+        top-ref (react/useRef nil)
         ;; While an area is open its highlights are frozen, so switching people off only changes the list.
         [open set-open] (react/useState nil)
         ;; Or a single Sticky, picked by clicking its pin. Works anywhere, highlighted or not.
@@ -193,6 +198,21 @@
         shown-regions (or (:regions open) live)
         sel (when open (nth (:regions open) (:index open)))
         name (fn [p] (if anon (:anon-name p) (:display-name p)))
+        ;; Journeys works from everyone switched on before a group was shown, so the groups
+        ;; stay put while the Researcher steps through them.
+        journey-people (if focus (filterv #((:base focus) (:user-id %)) people) visible)
+        groups (react/useMemo #(journeys/group-people (filterv :curve journey-people) groups-k)
+                              #js [base (if focus (:base focus) on) groups-k])
+        show-group (fn [i]
+                     (set-focus {:n i :base (or (:base focus) on)})
+                     (set-on (set (:ids (nth groups i))))
+                     (set-open nil)
+                     (set-pick nil)
+                     (some-> (.-current top-ref) (.scrollIntoView #js {:behavior "smooth" :block "start"})))
+        show-everyone (fn []
+                        (when focus (set-on (:base focus)))
+                        (set-focus nil)
+                        (set-open nil))
         on-chart-click (fn [^js e]
                          (let [rect (.getBoundingClientRect (.-currentTarget e))
                                px (* (/ (- (.-clientX e) (.-left rect)) (.-width rect)) W)
@@ -230,7 +250,8 @@
                                       :curves (for [p with-curves] {:color (:color p) :pins (:stickies p)})
                                       ;; Highs and lows first, then furthest apart, then alike.
                                       :regions (regions/report-order shown-regions) :grid regions/grid
-                                      :highlights (export-highlights (regions/report-order shown-regions) with-curves colors a)})}]
+                                      :highlights (export-highlights (regions/report-order shown-regions) with-curves colors a)})}
+                           (journeys/export-item {:people journey-people :k groups-k :project-name project-name})]
                           (for [p people]
                             {:key (:user-id p) :label (str (:display-name p) "'s Gram") :anon-allowed true
                              :file-base (fn [a] (str (if a (:anon-name p) (:display-name p)) " gram"))
@@ -243,11 +264,13 @@
     (if (empty? people)
       [:p.muted "No completed Grams yet. A Gram appears here once its Interviewee presses \"I'm done\"."]
       [:div.stack
-       (into [:div.row]
+       (into [:div.row {:ref top-ref :style {:scroll-margin-top 16}}]
              (for [p people]
                ^{:key (:user-id p)}
                [:button.person {:type "button" :aria-pressed (boolean (on (:user-id p))) :style {"--c" (:color p)}
-                                :on-click #(set-on (fn [s] (if (s (:user-id p)) (disj s (:user-id p)) (conj s (:user-id p)))))}
+                                :on-click (fn []
+                                            (set-focus nil)
+                                            (set-on (fn [s] (if (s (:user-id p)) (disj s (:user-id p)) (conj s (:user-id p))))))}
                 [:span.sw] (name p) (when-not (:curve p) [:span.small.muted " (too few Stickies)"])]))
        [:details.small
         [:summary "Change colours"]
@@ -286,6 +309,17 @@
          [:input {:type "checkbox" :checked anon :on-change #(set-anon (.. % -target -checked))}] " Hide names"]
         [export-button {:items exportables}]]
 
+       (when-let [{:keys [n]} (when (and focus (< (:n focus) (count groups))) focus)]
+         (let [gr (nth groups n)]
+           [:div.group-bar {:role "region" :aria-label "Group shown"}
+            [:span "Showing only " [:strong (journeys/group-title n gr)] " · "
+             (journeys/people-count (count (:ids gr)))]
+            [:span.spacer]
+            (when (pos? n)
+              [:button.btn.small {:type "button" :on-click #(show-group (dec n))} (str "← Group " n)])
+            (when (< n (dec (count groups)))
+              [:button.btn.small {:type "button" :on-click #(show-group (inc n))} (str "Group " (+ n 2) " →")])
+            [:button.btn.small.primary {:type "button" :on-click show-everyone} "Show everyone"]]))
        [:div.ov-grid
         [:div.board.ov-board
          [:svg.board-svg {:view-box (str "0 0 " W " " H) :on-click on-chart-click :role "img" :aria-label "Overlay of completed Grams"}
@@ -362,4 +396,7 @@
                           ". Lower the number or choose \"roughly together\". Click any dot to read its Sticky."))]]
 
            :else
-           [region-detail {:reg sel :people people :colors colors :on on :name name :project-id project-id :on-close #(set-open nil)}])]]])))
+           [region-detail {:reg sel :people people :colors colors :on on :name name :project-id project-id :on-close #(set-open nil)}])]]
+       [journeys/journeys {:people journey-people :groups groups :name name :k groups-k
+                           :set-k (fn [k] (show-everyone) (set-groups-k k))
+                           :focus (:n focus) :on-show show-group}]])))

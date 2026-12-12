@@ -178,3 +178,39 @@
         (is (str/includes? svg text)))))
   (testing "no band patterns without bands"
     (is (not (str/includes? (build-export-svg (overlay-input :with-notes false) measure) "peaks-hatch")))))
+
+(defn- journeys-input [& {:as over}]
+  (merge {:kind :journeys :title "Journeys: 3 people" :subtitle "Project · Best fit: 1 group" :anon false
+          :exported-on "12 Dec 2026"
+          :groups [{:title "Group 1: Dipped early, then recovered"
+                    :curves [{:color "#111111" :pins [{:u 0 :v 0.3} {:u 0.3 :v -0.6} {:u 1 :v 0.6}]}]
+                    :mean (vec (repeat 24 0.1)) :members "3 people: Aisha, Ben, Chen"
+                    :average "On average: lowest -0.60, early (30%); ends +0.60, 1.20 above that lowest point."}]
+          :note "With fewer than about 8 people, groups say little: read them as a starting point."
+          :headings ["Name" "Lowest point" "Highest point" "Start → end" "Recovered" "Dips" "Shape"]
+          :rows (for [n ["Aisha" "Ben" "Chen"]]
+                  {:label n :color "#111111" :cells ["-0.60, early (30%)" "+0.60, late (100%)" "+0.30 → +0.60" "1.20" "1" "Dipped early, then recovered"]})}
+         over))
+
+(deftest journeys-test
+  (testing "draws each group with its curves and average, then a row per person"
+    (let [svg (build-export-svg (journeys-input) measure)]
+      (doseq [text ["Journeys: 3 people" "Group 1: Dipped early, then recovered" "3 people: Aisha, Ben, Chen"
+                    "On average: lowest -0.60" "Each person&#39;s shape" "Lowest point" "Start → end" "Chen"]]
+        (is (str/includes? svg text) text))
+      (is (= 2 (count-of #"<path d=" svg)) "one member curve and the average")
+      (is (= 3 (count-of #">Dipped early, then" svg)) "the Shape cell of each row")))
+  (testing "without groups, says why instead"
+    (let [svg (build-export-svg (journeys-input :groups [] :note "Grouping needs at least 3 people with a curve switched on.") measure)]
+      (is (str/includes? svg "Grouping needs at least 3 people"))
+      (is (not (str/includes? svg "Group 1")))))
+  (testing "the image grows with the table; a PDF carries the rest onto pages that repeat the header"
+    (let [many (journeys-input :rows (for [i (range 40)] {:label (str "Person " i) :color "#111111" :cells ["a" "b" "c" "d" "e" "f"]}))
+          height #(js/parseFloat (second (re-find #"height=\"([\d.]+)\"" %)))
+          [first-page & later :as pages] (build-export-pages many measure)]
+      (is (> (height (build-export-svg many measure)) 900))
+      (is (= 900 (height first-page)))
+      (is (seq later))
+      (is (= 40 (reduce + (map #(count-of #"Person \d+" %) pages))) "every person once")
+      (is (every? #(str/includes? % "Lowest point") pages))
+      (is (str/includes? (last pages) (str "page " (count pages) " of " (count pages)))))))
