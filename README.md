@@ -5,8 +5,9 @@ Emotional seismograms, filled in at your own pace. A Researcher runs a **Project
 chart of how they felt over time, with a **Sticky** and **Pin** for each moment) and presses
 "I'm done". The Researcher layers everyone's completed Grams in the **Overlay**, which
 highlights shared highs and lows, and exports any of it as PNG, JPG, SVG or PDF, with a
-name-free version for clients. Each Project deletes itself 30 days after it was created or
-last reset, and everyone sees the countdown.
+name-free version for clients. The Researcher can send a finished Gram back to be changed,
+and remove someone who joined in error. Each Project deletes itself 30 days after it was
+created or last reset, and everyone sees the countdown; the Researcher can delete it sooner.
 
 Anyone with an account can also make a **Retrogram**: their own Gram for a calendar year, from
 1 January to 31 December with a line for each month, that nobody else sees. An account that
@@ -323,7 +324,8 @@ Each Project is deleted 30 days after it was created or last reset. That covers 
 link, every Gram and membership, and the accounts of Interviewees who are in no other
 Project and have no Retrogram. A Retrogram is deleted the same way, 30 days after it was made
 or last reset, and its owner can delete it sooner. Researchers see a day-by-day countdown on each Project and can reset it to 30 days
-at any time. Interviewees see the date before they join, and at the top of their Gram.
+at any time, or delete the Project straight away. Removing an Interviewee from a Project
+deletes their Gram, and their account on the same terms. Interviewees see the date before they join, and at the top of their Gram.
 
 An expired Project disappears from every page at once. The server deletes it within 10
 minutes (`src/emogram/server/retention.clj`), or straight away with
@@ -355,5 +357,4 @@ from that folder, and start `java -jar emogram.jar`.
 
 - No lawyer has checked the consent wording (`src/emogram/gram/copy.cljs`) or how long Grams are kept.
 - No rate limit on sign-in or sign-up attempts, and no password reset by email (Researchers reset Interviewees' passwords).
-- No way to delete a Project straight away from the app; it deletes itself after 30 days.
 - Exports use a system font and a light palette. PDF pages are images, so their text can't be selected. Very long notes are cut off with "…".

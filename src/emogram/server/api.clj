@@ -269,6 +269,13 @@
     (ok (db/query-one (str "update projects set expires_at = " retention/expiry-sql " where id = ? returning expires_at")
                       [(:id proj)]))))
 
+(defn delete-project
+  "Deletes the Project now, before its countdown runs out, with everything in it."
+  [req]
+  (let [[_ proj] (researcher-and-project req)]
+    (retention/delete-project! (:id proj))
+    (ok {:redirect "/r?project-deleted=1"})))
+
 (defn- participant-user-id [{:keys [params]} proj]
   (let [user-id (:user-id params)]
     (when (db/uuid-string? user-id)
@@ -293,12 +300,25 @@
      (db/query tx "delete from participants where project_id = ? and user_id = ?" [project-id user-id]))))
 
 (defn delete-participant
-  "Deletes an Interviewee's Gram and removes them from the Project. Exports already made aren't affected."
+  "Removes an Interviewee from the Project, with their Gram, and their account if it's in no
+  other Project and has no Retrogram. Exports already made aren't affected."
   [req]
   (let [[_ proj] (researcher-and-project req)]
-    (when-let [user-id (participant-user-id req proj)]
-      (delete-gram-and-leave! (:id proj) user-id))
-    (ok {:ok true})))
+    (ok (if-let [user-id (participant-user-id req proj)]
+          (retention/remove-participant! (:id proj) user-id)
+          {:accounts 0}))))
+
+(defn reopen-gram
+  "Sends a finished Gram back to its Interviewee to change. The Researcher can't see it
+  again until they press \"I'm done\"."
+  [req]
+  (let [[_ proj] (researcher-and-project req)
+        user-id (participant-user-id req proj)]
+    (if (and user-id (db/query-one "update grams set status = 'draft', done_at = null
+                                    where project_id = ? and user_id = ? and status = 'done' returning id"
+                                   [(:id proj) user-id]))
+      (ok {:status "draft"})
+      (http/json 400 {:error "That Gram isn't marked done."}))))
 
 (defn done-grams
   "Completed Grams only: the Researcher never sees a Gram that isn't done."
@@ -518,9 +538,11 @@
    [:get "/api/projects/:id" #'get-project]
    [:put "/api/projects/:id" #'update-project]
    [:post "/api/projects/:id/invite" #'replace-invite]
+   [:delete "/api/projects/:id" #'delete-project]
    [:post "/api/projects/:id/renew" #'renew]
    [:post "/api/projects/:id/people/:user-id/reset-password" #'reset-password]
    [:delete "/api/projects/:id/people/:user-id" #'delete-participant]
+   [:post "/api/projects/:id/people/:user-id/reopen" #'reopen-gram]
    [:put "/api/projects/:id/people/:user-id/color" #'set-person-color]
    [:get "/api/projects/:id/grams" #'done-grams]
    [:put "/api/projects/:id/grams/:gram-id/colors/:sticky-id" #'set-sticky-color]
