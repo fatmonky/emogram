@@ -18,7 +18,7 @@
   [{:keys [u v]}]
   (str (level v) ", " (j/timing u) " (" (pct u) ")"))
 
-(defn- people-count [n] (str n (if (= 1 n) " person" " people")))
+(defn people-count [n] (str n (if (= 1 n) " person" " people")))
 
 (defn- average-text
   "Like \"On average: lowest -0.70, early (30%); ends +0.40, 1.10 above that lowest point.\""
@@ -35,12 +35,32 @@
                                          (.toFixed (geo/y mini v) 1)))
                           mean)))
 
-(defn- group-card [{:keys [n group by-id name]}]
+(defn group-people
+  "Groups of the people with a curve, in k groups (nil for best fit); nil with fewer than 3."
+  [with-curves k]
+  (j/group (for [p with-curves] {:id (:user-id p) :curve (:curve p)}) k))
+
+(defn group-title
+  "Like \"Group 1: Dipped early, then recovered\", for the group at index i."
+  [i {:keys [shape]}]
+  (str "Group " (inc i) ": " (j/label shape)))
+
+(defn- group-card
+  "A group's card. Double-click it, or press its button, to show only this group in the Overlay."
+  [{:keys [i group by-id name focused on-show]}]
   (let [{:keys [ids mean shape]} group
         members (map by-id ids)
-        title (str "Group " n ": " (j/label shape))]
-    [:div.card.journey-group {:role "group" :aria-label title}
-     [:h3 title]
+        title (group-title i group)]
+    [:div.card.journey-group {:role "group" :aria-label title :class (when focused "focused")
+                              :title "Double-click to show only this group in the Overlay"
+                              ;; A double-click would otherwise select the card's words.
+                              :on-mouse-down #(when (> (.-detail %) 1) (.preventDefault %))
+                              :on-double-click #(on-show i)}
+     [:div.row
+      [:h3 title]
+      [:span.spacer]
+      [:button.btn.small {:type "button" :aria-pressed (boolean focused) :on-click #(on-show i)}
+       (if focused "Shown in Overlay" "Show in Overlay")]]
      [:svg.journey-mini {:view-box "0 0 320 150" :role "img"
                          :aria-label (str "The curves of " (count ids) " people, with their average as a thick line")}
       [:line.journey-zero {:x1 (:l mini) :x2 (:r mini) :y1 (geo/y mini 0) :y2 (geo/y mini 0)}]
@@ -83,18 +103,13 @@
               (into [:tr [:td [:span.swatch {:style {"--c" (:color p)}}] (name p)]]
                     (for [[heading _ show] (rest columns)] ^{:key heading} [:td.small (show s)]))))]]))
 
-(defn- group-people
-  "Groups of the people with a curve, in k groups (nil for best fit); nil with fewer than 3."
-  [with-curves k]
-  (j/group (for [p with-curves] {:id (:user-id p) :curve (:curve p)}) k))
-
 (defn journeys
-  "The Journeys section. `people` are those switched on in the Overlay, each with :user-id
-  :color :curve :stickies; `name` gives the name to show. `k` is how many groups (nil for
-  best fit), changed with `set-k`."
-  [{:keys [people name k set-k]}]
+  "The Journeys section. `people` are those it works from, each with :user-id :color :curve
+  :stickies; `groups` come from `group-people`; `name` gives the name to show. `k` is how many
+  groups (nil for best fit), changed with `set-k`. `focus` is the index of the group shown
+  alone in the Overlay, if any, and `on-show` shows one."
+  [{:keys [people groups name k set-k focus on-show]}]
   (let [with-curves (filterv :curve people)
-        groups (react/useMemo #(group-people with-curves k) #js [people k])
         by-id (into {} (map (juxt :user-id identity)) with-curves)]
     [:section.stack {:aria-labelledby "journeys-title"}
      [:div.row
@@ -106,11 +121,11 @@
                                :on-change #(let [v (.. % -target -value)] (set-k (when (not= v "auto") (js/parseInt v 10))))}
                 [:option {:value "auto"} "Best fit"]]
                (for [n (range 1 (min (inc j/max-groups) (count with-curves)))] ^{:key n} [:option {:value n} n]))])]
-     [:p.small.muted "Worked out from the shape of each curve, not from what the Stickies say. Curves count as alike when they rise and fall the same way, even if a little earlier or later. Each person's curve runs from their own start to now, so shapes compare even when people mean different periods. It uses the people switched on above."]
+     [:p.small.muted "Worked out from the shape of each curve, not from what the Stickies say. Curves count as alike when they rise and fall the same way, even if a little earlier or later. Each person's curve runs from their own start to now, so shapes compare even when people mean different periods. It uses the people switched on above. Double-click a group to see only its people in the Overlay."]
      (if groups
        [:div.journey-groups
         (for [[i gr] (map-indexed vector groups)]
-          ^{:key (first (:ids gr))} [group-card {:n (inc i) :group gr :by-id by-id :name name}])]
+          ^{:key (first (:ids gr))} [group-card {:i i :group gr :by-id by-id :name name :focused (= i focus) :on-show on-show}])]
        [:p.muted too-few])
      (when (and groups (< (count with-curves) 8))
        [:p.small.muted few])
@@ -139,7 +154,7 @@
                :anon anon :exported-on (ui/today)
                :groups (for [[i {:keys [ids mean shape]}] (map-indexed vector groups)
                              :let [members (map by-id ids)]]
-                         {:title (str "Group " (inc i) ": " (j/label shape))
+                         {:title (group-title i {:shape shape})
                           :curves (for [p members] {:color (:color p) :pins (:stickies p)})
                           :mean mean
                           :members (str (people-count (count ids)) ": " (str/join ", " (map label members)))

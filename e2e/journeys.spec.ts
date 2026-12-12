@@ -93,6 +93,25 @@ test("Journeys groups alike curves and lists each person's shape", async ({ brow
   expect(anon.svg).toContain("Names removed");
   await r.getByRole("dialog").getByRole("button", { name: "Close" }).click();
 
+  // Double-click a group to see only its people in the Overlay, then step through the groups
+  const switchedOn = r.locator("button.person[aria-pressed=true]");
+  const bar = r.getByRole("region", { name: "Group shown" });
+  await groups.nth(0).dblclick();
+  await expect(bar).toContainText("Showing only Group 1: Dipped early, then recovered · 3 people");
+  await expect(switchedOn).toHaveText(["Aisha", "Ben", "Chen"]);
+  await expect(bar.getByRole("button", { name: /← Group/ })).toHaveCount(0);
+  await bar.getByRole("button", { name: "Group 2 →" }).click();
+  await expect(switchedOn).toHaveText(["Devi", "Marcus", "Siti"]);
+  await expect(groups).toHaveCount(3);
+  await expect(groups.nth(1).getByRole("button", { name: "Shown in Overlay" })).toBeVisible();
+  // The card's button does the same, for the keyboard
+  await groups.nth(2).getByRole("button", { name: "Show in Overlay" }).click();
+  await expect(switchedOn).toHaveText(["Tom", "Uma"]);
+  await expect(bar.getByRole("button", { name: /Group 4/ })).toHaveCount(0);
+  await bar.getByRole("button", { name: "Show everyone" }).click();
+  await expect(switchedOn).toHaveCount(8);
+  await expect(bar).toHaveCount(0);
+
   // Follows the people switches and Hide names
   await r.getByRole("button", { name: "Tom", exact: true }).click();
   await expect(table.locator("tbody tr")).toHaveCount(7);
