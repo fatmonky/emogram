@@ -124,7 +124,7 @@
       (when renewed [:span.small {:role "status"} (str "Done: now deleted on " date ".")])
       [ui/error-text error]]
      [:div.row
-      [confirm-button {:label "Delete this Project now…" :danger true :confirm-label "Delete this Project"
+      [confirm-button {:label "Delete this Project now…" :class "btn danger" :danger true :confirm-label "Delete this Project"
                        :confirm "Delete this Project and everything in it now, as above? This can't be undone."
                        :run #(p/let [{:keys [ok body]} (api/send! :delete (str "/api/projects/" project-id))]
                                (if ok (api/follow! body) (set-state {:error (:error body)})))}]
