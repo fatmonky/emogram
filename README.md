@@ -7,10 +7,11 @@ chart of how they felt over time, with a **Sticky** and **Pin** for each moment)
 highlights shared highs and lows, and exports any of it as PNG, JPG, SVG or PDF, with a
 name-free version for clients. Under the Overlay, **Journeys** groups people whose curves
 rise and fall alike and lists each person's shape (lowest and highest points, how far they
-recovered, how many dips), worked out from the curves alone, and exports too. Double-click a
+recovered, how many dips), worked out from the curves alone, and exports too. Click a
 group to see only its people in the Overlay, and step from one group to the next. The Researcher can send a finished Gram back to be changed,
 and remove someone who joined in error. Each Project deletes itself 30 days after it was
-created or last reset, and everyone sees the countdown; the Researcher can delete it sooner.
+created or last reset, and everyone sees the countdown; the Researcher can delete it sooner, from the
+Project or straight from the list of Projects.
 
 Anyone with an account can also make a **Retrogram**: their own Gram for a calendar year, from
 1 January to 31 December with a line for each month, that nobody else sees. An account that
