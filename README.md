@@ -17,6 +17,8 @@ Anyone with an account can also make a **Retrogram**: their own Gram for a calen
 1 January to 31 December with a line for each month, that nobody else sees. An account that
 runs no Project is shown as an **Individual**'s; it becomes a Researcher's once it creates a
 Project. Retrograms are deleted 30 days after they're made or last reset, like Projects.
+Visitors who aren't signed in see "Do your <year> retrospective!" on the front page: it asks them
+to sign in or create an account, then opens their Retrogram straight away.
 
 Decisions behind the design are on the Trello map card "MAP: Emogram". The throwaway
 prototype that settled the interactions lives on the branch `prototype/emogram-sticky-curve-overlay`

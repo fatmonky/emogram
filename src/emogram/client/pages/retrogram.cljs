@@ -8,6 +8,17 @@
             [emogram.gram.retrogram :as retrogram]
             [promesa.core :as p]))
 
+(defn suggested-year
+  "The year someone most likely means by \"my Retrogram\" today."
+  []
+  (let [now (js/Date.)] (retrogram/default-year (.getFullYear now) (inc (.getMonth now)))))
+
+(defn start!
+  "Starts (or, if it exists, opens) the signed-in person's Retrogram for `year`. A promise
+  of the API's response, whose body says where to go."
+  [year]
+  (api/send! :post "/api/retrograms" {:year year}))
+
 (defn- start-form
   "Starts a Retrogram for a year the person hasn't done yet. With none yet, it's the card's
   main button; after that it waits behind a link, so it can't be mistaken for opening one."
@@ -22,7 +33,7 @@
         form [:form.row {:on-submit (fn [^js e]
                                       (.preventDefault e)
                                       (set-state {:pending true})
-                                      (p/let [{:keys [ok body]} (api/send! :post "/api/retrograms" {:year year})]
+                                      (p/let [{:keys [ok body]} (start! year)]
                                         (if ok (api/follow! body) (set-state {:error (:error body)}))))}
               [:label.row.small "Year"
                (into [:select.input {:value year :on-change #(set-year (js/parseInt (.. % -target -value) 10))}]
