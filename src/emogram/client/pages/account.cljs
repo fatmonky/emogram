@@ -2,6 +2,7 @@
   "Signing in, signing up, choosing a password, and joining a Project from an invite link."
   (:require ["react" :as react]
             [emogram.client.api :as api]
+            [emogram.client.pages.retrogram :as retro]
             [emogram.client.router :refer [link]]
             [emogram.client.ui :as ui :refer [field]]
             [emogram.gram.copy :as copy]
@@ -25,14 +26,35 @@
                               (:redirect body) (api/follow! body)
                               :else (set-state {}))))))))
 
-(defn sign-in-page []
+(defn- then-retrogram?
+  "Whether the person came from the front page's retrospective button, so signing in or up
+  should open their Retrogram."
+  [query]
+  (= "retrogram" (:then query)))
+
+(defn- signed-in!
+  "After signing in or up: opens the person's Retrogram when they asked for it (unless they
+  must choose a password first), otherwise goes where the server said."
+  [retrogram body]
+  (if (and retrogram (not= "/account/password" (:redirect body)))
+    (p/let [{:keys [ok] started :body} (retro/start! (retro/suggested-year))]
+      (api/follow! (if ok started body)))
+    (api/follow! body)))
+
+(defn- retro-note [retrogram]
+  (when retrogram
+    [:p.notice {:role "status"} (str "Then your " (retro/suggested-year) " Retrogram opens straight away.")]))
+
+(defn sign-in-page [{:keys [query]}]
   (ui/use-title "Sign in")
   (let [{:keys [user]} @api/session
-        {:keys [error pending on-submit]} (use-form :post "/api/sign-in")]
+        retrogram (then-retrogram? query)
+        {:keys [error pending on-submit]} (use-form :post "/api/sign-in" {:on-ok #(signed-in! retrogram %)})]
     (ui/use-redirect (when user (api/home-for user)))
     [ui/page {:narrow true}
      [:div.card
       [:h1 "Sign in"]
+      [retro-note retrogram]
       [:form.stack {:on-submit on-submit}
        [field {:label "Username"} [:input {:name "username" :auto-complete "username" :required true}]]
        [field {:label "Password"} [:input {:name "password" :type "password" :auto-complete "current-password" :required true}]]
@@ -40,12 +62,13 @@
        [:button.btn.primary {:disabled pending} (if pending "Signing in…" "Sign in")]]
       [:p.small.muted "Joining a Project? Use the invite link your Researcher sent you. Forgotten your password? Ask your Researcher to reset it."]
       (when (:researcher-signup @api/session)
-        [:p.small "New here? " [link {:href "/sign-up"} "Create an account"]])]]))
+        [:p.small "New here? " [link {:href (if retrogram "/sign-up?then=retrogram" "/sign-up")} "Create an account"]])]]))
 
-(defn sign-up-page []
+(defn sign-up-page [{:keys [query]}]
   (ui/use-title "Create an account")
   (let [{:keys [user researcher-signup]} @api/session
-        {:keys [error pending on-submit]} (use-form :post "/api/sign-up")]
+        retrogram (then-retrogram? query)
+        {:keys [error pending on-submit]} (use-form :post "/api/sign-up" {:on-ok #(signed-in! retrogram %)})]
     (ui/use-redirect (when user (api/home-for user)))
     [ui/page {:narrow true}
      (if-not researcher-signup
@@ -53,9 +76,10 @@
         [:h1 "Sign-up is closed"]
         [:p "Accounts on this Emogram are made by whoever runs it. Ask them for one."]
         [:p.small.muted "Joining a Project as an Interviewee? Open the invite link your Researcher sent you."]
-        [:div.row [link {:href "/sign-in" :class "btn"} "Sign in"]]]
+        [:div.row [link {:href (if retrogram "/sign-in?then=retrogram" "/sign-in") :class "btn"} "Sign in"]]]
        [:div.card
         [:h1 "Create an account"]
+        [retro-note retrogram]
         [:p "Look back on your year in a Retrogram: a Sticky for each moment that stood out, from January to December, placed as high or as low as it felt. Only you can see it."]
         [:p.muted "Running research? The same account can run Projects: write a Primer, invite Interviewees, and compare their Grams in the Overlay."]
         [:form.stack {:on-submit on-submit}
@@ -70,7 +94,7 @@
          [ui/error-text error]
          [:button.btn.primary {:disabled pending} (if pending "Creating…" "Create account")]]
         [:p.small.muted "Joining a Project as an Interviewee? Use the invite link instead. Already have an account? "
-         [link {:href "/sign-in"} "Sign in"]]])]))
+         [link {:href (if retrogram "/sign-in?then=retrogram" "/sign-in")} "Sign in"]]])]))
 
 (defn- delete-account-card [researcher]
   (let [{:keys [error pending on-submit]} (use-form :delete "/api/account")]

@@ -2,10 +2,10 @@
   "The front page: what Emogram is, how a Project runs, and where to start."
   (:require ["react" :as react]
             [emogram.client.api :as api]
+            [emogram.client.pages.retrogram :as retro]
             [emogram.client.router :refer [link]]
             [emogram.client.ui :as ui]
             [emogram.gram.retention :as retention]
-            [emogram.gram.retrogram :as retrogram]
             [promesa.core :as p]))
 
 (def repo-url "https://github.com/fatmonky/emogram")
@@ -18,16 +18,35 @@
 (defn- retrogram-button
   "Opens the person's Retrogram for the year they most likely mean, starting it if they haven't."
   []
-  (let [now (js/Date.)
-        year (retrogram/default-year (.getFullYear now) (inc (.getMonth now)))
+  (let [year (retro/suggested-year)
         [pending set-pending] (react/useState false)]
     [:button.btn {:type "button" :disabled pending
                   :on-click (fn []
                               (set-pending true)
                               ;; Starting one that exists already just opens it.
-                              (p/let [{:keys [ok body]} (api/send! :post "/api/retrograms" {:year year})]
+                              (p/let [{:keys [ok body]} (retro/start! year)]
                                 (if ok (api/follow! body) (set-pending false))))}
      (str "Do your Retrogram for " year "!")]))
+
+(defn- retro-signed-out
+  "For someone not signed in: a button that asks them to sign in or create an account, and
+  then takes them straight to their Retrogram."
+  [researcher-signup]
+  (let [year (retro/suggested-year)
+        [open set-open] (react/useState false)]
+    [:div.stack.retro-cta
+     [:div [:button.btn.primary {:type "button" :aria-expanded open :aria-controls "retro-account"
+                                 :on-click #(set-open not)}
+            (str "Do your " year " retrospective!")]]
+     (when open
+       [:div.card.stack {:id "retro-account" :role "region" :aria-label "Start your Retrogram"}
+        [:p (str "Your " year " Retrogram is yours alone: a Sticky for each moment that stood out, from January to December. ")
+         (if researcher-signup
+           "Sign in, or create a free account, and it opens straight away."
+           "Sign in and it opens straight away.")]
+        [:div.row
+         (when researcher-signup [link {:href "/sign-up?then=retrogram" :class "btn primary"} "Create an account"])
+         [link {:href "/sign-in?then=retrogram" :class (if researcher-signup "btn" "btn primary")} "Sign in"]]])]))
 
 (defn- start-buttons []
   (let [{:keys [user researcher-signup]} @api/session]
@@ -43,10 +62,12 @@
        [retrogram-button]]
 
       :else
-      [:div.row
-       (when researcher-signup [link {:href "/sign-up" :class "btn primary"} "Create an account"])
-       [link {:href "/sign-in" :class (if researcher-signup "btn" "btn primary")} "Sign in"]
-       [:a.btn.quiet {:href repo-url :target "_blank" :rel "noopener noreferrer"} "Source on GitHub ↗"]])))
+      [:<>
+       [retro-signed-out researcher-signup]
+       [:div.row
+        (when researcher-signup [link {:href "/sign-up" :class "btn primary"} "Create an account"])
+        [link {:href "/sign-in" :class "btn"} "Sign in"]
+        [:a.btn.quiet {:href repo-url :target "_blank" :rel "noopener noreferrer"} "Source on GitHub ↗"]]])))
 
 (def ^:private steps
   [{:n "1" :title "Set up a Project"

@@ -61,3 +61,50 @@ test("A visitor reads the front page and creates an account", async ({ page }) =
   await fill("front-page-r", "front-page-pass-1");
   await expect(page.getByRole("alert")).toContainText('The username "front-page-r" is taken.');
 });
+
+test("A visitor starts their retrospective from the front page, through sign-up or sign-in", async ({ page }) => {
+  const now = new Date();
+  const year = now.getMonth() < 2 ? now.getFullYear() - 1 : now.getFullYear();
+  const startFromFrontPage = async (choice: "Create an account" | "Sign in") => {
+    await page.goto("/");
+    const button = page.getByRole("button", { name: `Do your ${year} retrospective!` });
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await button.click();
+    // It asks them to sign in or make an account first
+    const ask = page.getByRole("region", { name: "Start your Retrogram" });
+    await expect(ask).toContainText(`Your ${year} Retrogram is yours alone`);
+    await ask.getByRole("link", { name: choice }).click();
+    await expect(page.getByRole("status")).toHaveText(`Then your ${year} Retrogram opens straight away.`);
+  };
+
+  await startFromFrontPage("Create an account");
+  await expect(page).toHaveURL(/\/sign-up\?then=retrogram$/);
+  await page.screenshot({ path: "test-results/screens/front-page-retro-sign-up.png" });
+  await page.getByLabel("Your name").fill("Retro Visitor");
+  await page.getByLabel("Choose a username").fill("front-page-retro");
+  await page.getByLabel("Choose a password").fill("front-retro-pass-1");
+  await page.getByLabel("Password again").fill("front-retro-pass-1");
+  await page.getByRole("button", { name: "Create account" }).click();
+  await expect(page.getByRole("heading", { name: `Your ${year} Retrogram` })).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`/y/${year}$`));
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL(/\/sign-in$/);
+  await startFromFrontPage("Sign in");
+  await expect(page).toHaveURL(/\/sign-in\?then=retrogram$/);
+  await page.getByLabel("Username").fill("front-page-retro");
+  await page.getByLabel("Password").fill("front-retro-pass-1");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  // The same Retrogram opens, not a second one
+  await expect(page.getByRole("heading", { name: `Your ${year} Retrogram` })).toBeVisible();
+  await page.goto("/r");
+  await expect(page.getByRole("link", { name: `${year} Retrogram` })).toHaveCount(1);
+
+  // An ordinary sign-in still goes home
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL(/\/sign-in$/);
+  await page.getByLabel("Username").fill("front-page-retro");
+  await page.getByLabel("Password").fill("front-retro-pass-1");
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Your Retrograms" })).toBeVisible();
+});
