@@ -123,3 +123,25 @@
     (is (= 2025 (retrogram/default-year 2026 2)))
     (is (= 2026 (retrogram/default-year 2026 3)))
     (is (= 2026 (retrogram/default-year 2026 12)))))
+
+(deftest static-file-caching
+  (let [get-file (fn [uri & [query headers]]
+                   (main/handle {:request-method :get :uri uri :query-string query :headers (or headers {})}))
+        plain (get-file "/styles.css")
+        etag (get-in plain [:headers "ETag"])
+        v (second (re-find #"\"(.+)\"" etag))]
+    (testing "the page links its files by content hash"
+      (is (str/includes? (:body (get-file "/")) (str "href=\"/styles.css?v=" v "\"")))
+      (is (re-find #"data-images=\"[^\"]*overlay-highlight\.png:[0-9a-f]{12}" (:body (get-file "/")))))
+    (testing "a file asked for by its current hash is cached for good"
+      (is (= "public, max-age=31536000, immutable" (get-in (get-file "/styles.css" (str "v=" v)) [:headers "Cache-Control"]))))
+    (testing "without it, or with an old hash, it's checked each time"
+      (is (= "no-cache" (get-in plain [:headers "Cache-Control"])))
+      (is (= "no-cache" (get-in (get-file "/styles.css" "v=old") [:headers "Cache-Control"]))))
+    (testing "a browser with the current copy gets 304 and no body"
+      (let [r (get-file "/styles.css" nil {"if-none-match" etag})]
+        (is (= 304 (:status r)))
+        (is (= "" (:body r))))
+      (is (= 200 (:status (get-file "/styles.css" nil {"if-none-match" "\"stale\""})))))
+    (testing "versioned leaves paths it can't find alone"
+      (is (= "/nope.css" (main/versioned "/nope.css"))))))

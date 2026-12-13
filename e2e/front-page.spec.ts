@@ -8,8 +8,9 @@ test("A visitor reads the front page and creates an account", async ({ page }) =
     "href",
     "https://github.com/fatmonky/emogram",
   );
-  // Every screenshot loads
+  // Every screenshot loads, by an address with its content hash so it can be cached for good
   for (const img of await page.locator("img.shot").all()) {
+    await expect(img).toHaveAttribute("src", /^\/images\/[\w-]+\.png\?v=[0-9a-f]{12}$/);
     await img.scrollIntoViewIfNeeded();
     await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   }
