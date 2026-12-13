@@ -10,10 +10,21 @@
 
 (def repo-url "https://github.com/fatmonky/emogram")
 
+(defn image-url
+  "The address of a file in public/images, with the content hash the server put on the page
+  (data-images=\"name:hash …\") so it can be cached for good."
+  [images name]
+  (let [hash (some (fn [pair] (let [[n h] (.split pair ":")] (when (= n name) h)))
+                   (.split (or images "") " "))]
+    (str "/images/" name (when (seq hash) (str "?v=" hash)))))
+
+(defonce ^:private images
+  (some-> (.getElementById js/document "app") (.getAttribute "data-images")))
+
 (defn- shot
   "A screenshot from public/images, sized up front so the page doesn't jump as it loads."
   [{:keys [src alt w h]}]
-  [:img.shot {:src (str "/images/" src) :alt alt :width w :height h :loading "lazy"}])
+  [:img.shot {:src (image-url images src) :alt alt :width w :height h :loading "lazy"}])
 
 (defn- retrogram-button
   "Opens the person's Retrogram for the year they most likely mean, starting it if they haven't."

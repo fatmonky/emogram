@@ -67,9 +67,22 @@
 
 (defn- extension [^File f] (second (re-find #"\.([^.]+)$" (.getName f))))
 
-(defn- static-file
-  "A response for a file under public/, or nil."
-  [url-path]
+(defonce ^:private hashes (atom {}))
+
+(defn- content-hash
+  "A short hash of a file's content, remembered until the file changes."
+  [^File f]
+  (let [k [(str f) (.lastModified f) (.length f)]]
+    (or (get @hashes k)
+        (let [digest (.digest (java.security.MessageDigest/getInstance "SHA-256")
+                              (java.nio.file.Files/readAllBytes (.toPath f)))
+              h (subs (apply str (map #(format "%02x" (bit-and % 0xff)) digest)) 0 12)]
+          (swap! hashes assoc k h)
+          h))))
+
+(defn- public-file
+  "The file under public/ for a URL path, or nil (also for anything outside public/)."
+  ^File [url-path]
   (let [root (public-dir)
         file (try (.getCanonicalFile (io/file root (str/replace (http/decode-component url-path) #"^/+" "")))
                   (catch Exception _ nil))]
@@ -77,13 +90,46 @@
                (str/starts-with? (str file) (str root File/separator))
                (not= "index.html" (.getName file))
                (.isFile file))
-      {:status 200
-       :headers {"Content-Type" (get content-types (extension file) "application/octet-stream")
-                 ;; Hashed scripts and fonts never change; everything else is checked each time.
-                 "Cache-Control" (if (re-find #"/(js/main\.[0-9A-F]{8,}\.js|fonts/)" url-path)
-                                   "public, max-age=31536000, immutable"
-                                   "no-cache")}
-       :body file})))
+      file)))
+
+(defn versioned
+  "A URL path for a file under public/ with its content hash as ?v=, so it can be cached for
+  good and a new version gets a new address. The path as it is if there's no such file."
+  [url-path]
+  (if-let [f (public-file url-path)]
+    (str url-path "?v=" (content-hash f))
+    url-path))
+
+(defn- image-versions
+  "The front page's images and their hashes, \"name:hash\" separated by spaces, for the
+  browser app to build versioned image addresses."
+  []
+  (let [dir (io/file (public-dir) "images")]
+    (->> (.listFiles dir)
+         (filter #(.isFile ^File %))
+         (sort-by #(.getName ^File %))
+         (map #(str (.getName ^File %) ":" (content-hash %)))
+         (str/join " "))))
+
+(def ^:private forever "public, max-age=31536000, immutable")
+
+(defn- static-file
+  "A response for a file under public/, or nil. A file asked for by its current ?v= hash, a
+  hashed script or a font never changes, so it's cached for good; anything else is checked
+  each time, and answers 304 when the browser's copy (by ETag) is current."
+  [url-path query-string req]
+  (when-let [file (public-file url-path)]
+    (let [h (content-hash file)
+          etag (str "\"" h "\"")
+          v (second (re-find #"(?:^|&)v=([^&]*)" (or query-string "")))
+          headers {"Content-Type" (get content-types (extension file) "application/octet-stream")
+                   "ETag" etag
+                   "Cache-Control" (if (or (= v h) (re-find #"/(js/main\.[0-9A-F]{8,}\.js|fonts/)" url-path))
+                                     forever
+                                     "no-cache")}]
+      (if (= etag (http/header req "if-none-match"))
+        {:status 304 :headers headers :body ""}
+        {:status 200 :headers headers :body file}))))
 
 (defn- script-name
   "The browser app's script. Release builds have a content-hashed name, read from the manifest."
@@ -103,9 +149,12 @@
      :body (str "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
                 "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
                 "<title>Emogram</title><meta name=\"description\" content=\"Emotional seismograms, filled in at your own pace.\">"
-                "<link rel=\"icon\" href=\"/favicon.ico\" sizes=\"32x32\"><link rel=\"icon\" href=\"/favicon.svg\" type=\"image/svg+xml\">"
-                "<link rel=\"apple-touch-icon\" href=\"/apple-touch-icon.png\"><link rel=\"stylesheet\" href=\"/styles.css\">"
-                "</head><body><div id=\"app\"></div><script src=\"/js/" script "\"></script></body></html>")}))
+                "<link rel=\"icon\" href=\"" (versioned "/favicon.ico") "\" sizes=\"32x32\">"
+                "<link rel=\"icon\" href=\"" (versioned "/favicon.svg") "\" type=\"image/svg+xml\">"
+                "<link rel=\"apple-touch-icon\" href=\"" (versioned "/apple-touch-icon.png") "\">"
+                "<link rel=\"stylesheet\" href=\"" (versioned "/styles.css") "\">"
+                "</head><body><div id=\"app\" data-images=\"" (image-versions) "\"></div>"
+                "<script src=\"/js/" script "\"></script></body></html>")}))
 
 ;; ---------- Requests ----------
 
@@ -144,13 +193,13 @@
 
 (defn handle
   "The Ring handler for every request."
-  [{:keys [request-method uri] :as req}]
+  [{:keys [request-method uri query-string] :as req}]
   (finish
    (try
      (cond
        (str/starts-with? uri "/api/") (api-request req)
        (not (#{:get :head} request-method)) (http/json 405 {:error "Not allowed."})
-       :else (or (static-file uri) (page-response)))
+       :else (or (static-file uri query-string req) (page-response)))
      (catch Exception e (error-response e)))))
 
 ;; ---------- Starting and stopping ----------
