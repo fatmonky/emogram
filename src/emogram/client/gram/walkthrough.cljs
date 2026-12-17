@@ -8,7 +8,7 @@
   [{:title "Here's an example"
     :body "This is how someone might fill in a Gram. Each Sticky is a moment. Higher means happier, lower means unhappier. The left edge is where they chose to start; the right edge is now."}
    {:title "Add your moments"
-    :body "Click any spot on the chart to add a Sticky there, or drag ＋ Sticky onto it. Type a word or a paragraph, or leave it empty. The text shrinks to fit, and Fit text makes the note bigger."}
+    :body "Click any spot on the chart to add a Sticky there, or drag ＋ Sticky onto it. Type a word or a paragraph, or leave it empty. The text shrinks to fit the note; drag its corner to make it bigger."}
    {:title "The pin is the moment"
     :body "Each Sticky has a pin. Drag the pin to change when and how you felt. Drag the note itself to move it out of the way; a dotted line keeps them joined. Hide notes if they get crowded."}
    {:title "Take your time"

@@ -5,7 +5,6 @@
             [emogram.client.api :as api]
             [emogram.client.export :refer [export-button]]
             [emogram.client.gram.board :refer [board]]
-            [emogram.client.gram.fit :refer [size-to-fit]]
             [emogram.client.gram.walkthrough :refer [walkthrough]]
             [emogram.client.ui :as ui :refer [field]]
             [emogram.gram.doc :refer [max-stickies]]
@@ -123,12 +122,7 @@
               :update (fn [id patch] (update-one id #(merge % patch)))
               :create create
               :remove (fn [id] (set-stickies (fn [all] (remove #(= id (:id %)) all))) (set-selected-id nil))
-              :hide (fn [id] (update-one id #(assoc % :hidden true)) (set-selected-id nil))
-              :fit-to-text (fn [id scale]
-                             (when-let [s (some #(when (= id (:id %)) %) stickies)]
-                               (let [size (size-to-fit (:text s) s {:max-w (min 560 (- (:W geo/chart) 8))
-                                                                    :max-h (min 460 (- (:H geo/chart) 8))} scale)]
-                                 (update-one id #(merge % size)))))})}))
+              :hide (fn [id] (update-one id #(assoc % :hidden true)) (set-selected-id nil))})}))
 
 (defn primer-box
   "The prompt above the chart, which folds away: `eyebrow` names it, `badge` shows when
@@ -156,7 +150,8 @@
      [:button.btn.primary {:on-click (fn [] (set-doc #(assoc % :curve-on true)) (set-draw-key inc))} "Draw my curve"])
    (when (pos? hidden-count)
      [:button.btn {:on-click show-hidden} (str "Show hidden notes (" hidden-count ")")])
-   [:button.btn {:aria-pressed (boolean (:pins-only doc)) :on-click #(set-doc (fn [d] (update d :pins-only not)))} "Pins only"]])
+   [:button.btn {:on-click #(set-doc (fn [d] (update d :pins-only not)))}
+    (if (:pins-only doc) "Show All Notes" "Hide All Notes")]])
 
 (def edit-hint
   [:p.hint.small.muted
