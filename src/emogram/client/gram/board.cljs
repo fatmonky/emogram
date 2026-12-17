@@ -83,12 +83,11 @@
          (when (.-setSelectionRange ta) (.setSelectionRange ta (count (.-value ta)) (count (.-value ta)))))
        js/undefined)
      #js [selected])
-    (let [tools-below (< (:by r) 40)
-          pickable (and on-pick shown)
+    (let [pickable (and on-pick shown)
           pick! #(on-pick id)]
       [:div (merge {:data-sticky id
                     :class ["note" "intro-pop" (when selected "sel") (when picked "picked") (when on-pick "pickable")
-                            (when-not shown "concealed") (when over "over") (when tools-below "tools-below")]
+                            (when-not shown "concealed") (when over "over")]
                     :style (merge {:left (* (:bx r) scale) :top (* (:by r) scale) :width (* (:w r) scale)
                                    :height (* (:h r) scale) :z-index (:z s)}
                                   style)}
@@ -99,10 +98,6 @@
                       :on-key-down (fn [^js e] (when (#{"Enter" " "} (.-key e)) (.preventDefault e) (pick!)))}))
        (when (and selected edit)
          [:<>
-          [:div.tools
-           [:button {:type "button" :on-click #((:fit-to-text edit) id scale)} "Fit text"]
-           (when-not (blank? text) [:button {:type "button" :on-click #((:hide edit) id)} "Hide"])
-           [:button {:type "button" :on-click #((:remove edit) id)} "Delete"]]
           [:div.grip {:data-role "box" :title "Drag to move the note"}]
           [:textarea.note-text {:ref text-ref :value text :max-length 4000 :placeholder "Type, or leave empty"
                                 :aria-label "Sticky text"
@@ -111,6 +106,20 @@
        (when-not selected
          [:div.note-text {:ref text-ref} text])
        (when edit [:div.resize {:data-role "resize" :aria-hidden "true"}])])))
+
+(defn- note-tools
+  "Hide and Delete for the open note, on the side of it away from its pin and above every
+  pin, so a fingertip on a button never lands on the pin."
+  [{:keys [s scale edit]}]
+  (let [{:keys [py bx by w h]} (geo/box-rect s)
+        room (/ 60 scale) ; a row of buttons, in chart units
+        below (if (< py (+ by (/ h 2))) (<= (+ by h room) H) (< by room))
+        {:keys [id text]} s]
+    [:div.tools {:class (when below "below")
+                 :style {:left (max (* (+ bx w) scale) 180) :top (* (if below (+ by h) by) scale)}
+                 :role "toolbar" :aria-label "Sticky"}
+     (when-not (blank? text) [:button {:type "button" :on-click #((:hide edit) id)} "Hide"])
+     [:button {:type "button" :on-click #((:remove edit) id)} "Delete"]]))
 
 (defn board
   "Props:
@@ -268,4 +277,6 @@
                   :style (merge {:left (* (geo/x g (:u s)) scale) :top (* (geo/y g (:v s)) scale)}
                                 (when (or shown (not has-text)) {:background color})
                                 (delay-style s))
-                  :title (when-not has-text "Empty Sticky")}]))])))
+                  :title (when-not has-text "Empty Sticky")}]))
+       (when-let [s (and edit (pos? scale) (by-id (:selected-id edit)))]
+         [note-tools {:s s :scale scale :edit edit}])])))

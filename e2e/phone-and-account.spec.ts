@@ -90,6 +90,13 @@ test("An Interviewee fills in their Gram on a phone", async ({ browser }) => {
 
   // A hidden note still goes into the export, and one button brings hidden notes back
   await note.click();
+  // Hide is big enough for a fingertip, and clear of the note's pin
+  const hide = await i.getByRole("button", { name: "Hide", exact: true }).boundingBox();
+  const pinBox = await i.locator(`[data-pin="${await note.getAttribute("data-sticky")}"]`).boundingBox();
+  expect(hide!.height).toBeGreaterThanOrEqual(44);
+  const apart = hide!.x + hide!.width < pinBox!.x || pinBox!.x + pinBox!.width < hide!.x || hide!.y + hide!.height < pinBox!.y || pinBox!.y + pinBox!.height < hide!.y;
+  expect(apart).toBe(true);
+  await expect(i.getByRole("button", { name: "Fit text" })).toHaveCount(0);
   await i.getByRole("button", { name: "Hide", exact: true }).last().click();
   await expect(note).toBeHidden();
   await i.getByRole("button", { name: "Export" }).click();
